@@ -81,6 +81,30 @@ await step('a notification arrives while the page is open, opened and read', asy
   await page.waitForSelector('.notifybtn .badge'); await page.click('.notifybtn'); await page.waitForSelector('.notification.unread'); await click('.notify-readall'); await page.waitForFunction(() => !document.querySelector('.notification.unread')); await page.waitForFunction(() => !document.querySelector('.notifybtn .badge')); });
 await step('the stream of the notifications is connected', async () => { await page.reload({ waitUntil: 'networkidle2' }); const c = await page.createCDPSession(); await c.send('Network.enable'); const got = new Promise((ok) => c.on('Network.webSocketHandshakeResponseReceived', (e) => ok(e.response.status))); page.reload(); const s = await Promise.race([got, new Promise((_, no) => setTimeout(() => no(new Error('no websocket')), 8000))]); if (s !== 101) throw new Error('status ' + s); });
 await step('settings are saved', async () => { await go('/settings'); await page.click('#tab-profile'); await page.waitForSelector('#s-telegram'); await page.$eval('#s-telegram', (e) => { e.value = ''; e.dispatchEvent(new Event('input')); }); await type('#s-telegram', 'e2e'); await page.click('#content input[type=submit]'); await has('[role=status]', 'Salvato'); await go('/u/tester'); await has('#right_col', 'e2e'); });
+const react = async (where, name) => {
+  await page.waitForSelector(where + ' .reaction-add'); await click(where + ' .reaction-add'); await page.waitForSelector(where + ' .reaction-picker:popover-open .reaction-item');
+  await type(where + ' .reaction-search', name); await page.waitForFunction((s) => document.querySelectorAll(s).length === 1, {}, where + ' .reaction-item'); await click(where + ' .reaction-choose');
+  await page.waitForFunction((s) => !document.querySelector(s), {}, where + ' .reaction-picker:popover-open'); await page.waitForSelector(where + ' .reaction.mine'); await quiet();
+};
+await step('reactions to a post, a comment and a private message', async () => {
+  for (const [path, at] of [['/u/tester/2', 'div[id^=post] > .nerdz_message'], ['/u/tester/2', '.singlecomment'], ['/pm/other', '#conversation > .mine:last-child']]) {
+    const fire = at + ' .reaction:has(img[alt=":fire:"])';
+    await go(path); await react(at, 'fire'); await go(path); await page.waitForSelector(fire + '.mine');
+    await page.hover(fire); await page.waitForFunction((s) => document.querySelector(s).title.includes('tester'), {}, fire);
+    await click(fire); await page.waitForFunction((s) => !document.querySelector(s), {}, fire + '.mine'); await quiet();
+    await react(at, 'party'); // left there, for the pictures
+  }
+});
+await step('vote a private message', async () => {
+  const at = '#conversation > .mine:last-child'; await go('/pm/other'); await click(at + ' .vote.up'); await quiet(); await go('/pm/other'); await has(at + ' .thumbs-counter', '+1'); await click(at + ' .vote.up'); await has(at + ' .thumbs-counter', '0'); await quiet();
+});
+if (!E.NO_MEDIA) await step('a reaction of the user: upload it, use it, delete it', async () => {
+  const at = '#postlist > div:first-child > .nerdz_message', name = 'e2e_' + (Date.now() % 1e6); await go('/u/tester'); await click(at + ' .reaction-add'); await page.waitForSelector(at + ' .reaction-upload');
+  await (await page.$(at + ' .reaction-picker input[type=file]')).uploadFile('public/images/default-avatar.png'); await page.waitForSelector(at + ' .reaction-new input');
+  await page.$eval(at + ' .reaction-new input', (e, n) => { e.value = n; }, name); await click(at + ' .reaction-new button'); await page.waitForSelector(at + ` .reaction-choose img[alt=":${name}:"]`);
+  await page.screenshot({ path: OUT + '/reaction-picker.png' }); await click(at + ' .reaction-choose'); await page.waitForSelector(at + ` .reaction.mine img[alt=":${name}:"]`); await quiet();
+  await click(at + ' .reaction-add'); await page.waitForSelector(at + ' .reaction-delete'); await click(at + ' .reaction-delete'); await page.waitForFunction((s) => !document.querySelector(s), {}, at + ` .reaction img[alt=":${name}:"]`);
+});
 const PAGES = ['/', '/u/tester', '/u/tester/2', '/p/compilers', '/pm/other', '/settings', '/users', '/search?q=css'];
 for (const ui of ['metro', 'xp', 'glass']) {
   await step('theme ' + ui, async () => {

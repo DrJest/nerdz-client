@@ -1,9 +1,9 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Auth } from './auth';
 import { PublicMedia } from './media';
-import { BoardType, Comment, Conversation, Envelope, Info, Notification, Pm, Post, ProjectInfo, Settings, Trends, UserInfo } from './models';
+import { BoardType, Comment, Conversation, Envelope, Info, Notification, Pm, Post, ProjectInfo, ReactionImage, Settings, Trends, UserInfo } from './models';
 
 type Query = Record<string, string | number | undefined>;
 export const PAGE = 10;
@@ -11,7 +11,7 @@ export const errorText = (e: unknown) =>
   e instanceof HttpErrorResponse ? (e.error?.humanMessage || e.error?.message || (typeof e.error === 'string' && e.error) || `HTTP ${e.status}`) : String(e);
 
 const seg = encodeURIComponent;
-const postPath = (p: { to: Info; pid: number }) => `/${p.to.type}s/${p.to.id}/posts/${p.pid}`;
+export const postPath = (p: { to: Info; pid: number }) => `/${p.to.type}s/${p.to.id}/posts/${p.pid}`;
 
 /** The API of NERDZ. A user or a project is named by its id or by its name. */
 @Injectable({ providedIn: 'root' })
@@ -55,14 +55,24 @@ export class Api {
   deleteComment = (p: Post, c: Comment) => this.call('DELETE', `${postPath(p)}/comments/${c.hcid}`);
   voteComment = (p: Post, c: Comment, vote: number) => this.call('POST', `${postPath(p)}/comments/${c.hcid}/votes`, { vote });
 
+  /** path: of a post, a comment or a private message */
+  react = (path: string, reaction: string, on: boolean) =>
+    on ? this.call('POST', path + '/reactions', { reaction }) : this.call('DELETE', `${path}/reactions/${seg(reaction)}`);
+  reacted = (path: string) => this.list<{ reaction: string; from: Info | null }>(path + '/reactions');
+  /** the reactions to choose from: loaded once */
+  readonly reactionImages = signal<ReactionImage[] | null>(null);
+  async loadReactionImages(again = false) { if (again || !this.reactionImages()) this.reactionImages.set(await this.list<ReactionImage>('/reactions')); }
+
   follow = (type: BoardType, id: number, on: boolean) => this.call(on ? 'POST' : 'DELETE', `/me/following/${type}s/${id}`);
   blacklist = (id: number, on: boolean, motivation = '') =>
     this.call(on ? 'POST' : 'DELETE', `/me/blacklist/${id}`, on ? { message: motivation } : undefined);
 
-  conversations = () => this.list<Conversation>('/me/pms');
+  /** the API answers 400 to who has no conversations */
+  conversations = () => this.list<Conversation>('/me/pms').catch((e) => { if (e?.status === 400) return [] as Conversation[]; throw e; });
   /** newest first */
   pms = (other: string, query: { older?: number; newer?: number } = {}) => this.list<Pm>(`/me/pms/${seg(other)}`, { n: PAGE, ...query });
   sendPm = (other: string, message: string, lang: string) => this.call('POST', `/me/pms/${seg(other)}`, { message, lang });
+  votePm = (other: string | number, pmid: number, vote: number) => this.call('POST', `/me/pms/${seg(String(other))}/${pmid}/votes`, { vote });
   deleteConversation = (other: string) => this.call('DELETE', `/me/pms/${seg(other)}`);
 
   notifications = (before?: number) => this.list<Notification>('/me/notifications', { n: 30, before });

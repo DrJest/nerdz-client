@@ -10,7 +10,7 @@ export interface MediaFile {
 }
 /** a file of someone else, with the post it was last used in */
 export interface PublicMedia extends Omit<MediaFile, 'status' | 'size'> { post: { project: boolean; board: string; pid: number }; }
-export const MAX_MB = { image: 20, video: 100 };
+export const MAX_MB = { image: 20, video: 100, reaction: 8 };
 export type Progress = (state: 'uploading' | 'processing', percent: number) => void;
 
 /** what a message says to show a file: an image in Markdown, a video as its link */
@@ -54,5 +54,7 @@ export class Media {
   }
   setAvatar(file: File) { this.check(file, MAX_MB.image); return this.send('PUT', '/avatar', file); }
   removeAvatar = () => this.send('DELETE', '/avatar', null);
+  addReaction(name: string, file: File) { this.check(file, MAX_MB.reaction); return this.send('PUT', '/reactions/' + name, file); }
+  removeReaction = (name: string) => this.send('DELETE', '/reactions/' + name, null);
   private check(f: File, mb: number) { if (f.size > mb * 1048576) throw `${f.name}: max ${mb} MB`; }
 }

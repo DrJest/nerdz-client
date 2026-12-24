@@ -49,7 +49,7 @@ browser l'API non si può chiamare direttamente (i suoi header CORS sono ripetut
 | Percorso | Cosa |
 | --- | --- |
 | `src/app/core/` | accesso, API, media, Markdown di NERDZ, temi, lingua, notifiche in tempo reale |
-| `src/app/ui/` | post, commenti, editor, elenco dei post, notifiche |
+| `src/app/ui/` | post, commenti, reazioni, editor, elenco dei post, notifiche |
 | `src/app/pages/` | le pagine |
 | `public/themes/` | i fogli di stile dei temi: gli elementi hanno gli id e le classi dei template di nerdz.eu |
 | `src/styles.css` | quello che il client aggiunge ai temi |

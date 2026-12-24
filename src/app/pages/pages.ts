@@ -10,8 +10,9 @@ import { Avatar, Message } from '../ui/bits';
 import { Composer, LANGS } from '../ui/composer';
 import { Editor } from '../ui/editor';
 import { AvatarButtons, MediaTab } from '../ui/media';
-import { PostView } from '../ui/post';
+import { PostView, Votes } from '../ui/post';
 import { Loader, PostList } from '../ui/post-list';
+import { Reactions } from '../ui/reactions';
 
 const page = { class: 'nz-page' };
 const http = (u: string) => (/^https?:\/\//i.test(u) ? u : 'https://' + u);
@@ -236,7 +237,7 @@ export class Bookmarks {
   };
 }
 
-@Component({ imports: [RouterLink, FormsModule, Editor, Message, Avatar], host: page, template: `
+@Component({ imports: [RouterLink, FormsModule, Editor, Message, Avatar, Votes, Reactions], host: page, template: `
   <div id="main" class="single"><main id="center_col">
     <div class="tabs"><a routerLink="/pm" [class.active]="!other()">{{ t('inbox') }}</a>@if (other()) { <span class="active">{{ other() }}</span> }</div>
     <div id="content" class="page card"><div class="window-title" aria-hidden="true">{{ other() || t('pm') }}</div>
@@ -252,8 +253,9 @@ export class Bookmarks {
       <div id="conversation">
         @if (hasOlder()) { <div class="comments-nav"><button type="button" class="linkbtn" (click)="older()">{{ t('olderPms') }}</button></div> }
         @for (m of messages(); track m.pmid) { <div [id]="'pm' + m.pmid" [class.mine]="m.from.id === session.me()?.info?.id">
-          <div class="pm-meta"><span class="nerdz_from"><a [routerLink]="link(m.from)">{{ m.from.username }}</a></span><span class="nerdz_date"><time>{{ i18n.date(m.timestamp) }}</time></span></div>
-          <div class="nerdz_message"><div [nzMessage]="m.message"></div></div></div> }
+          <div class="pm-meta"><span class="nerdz_from"><a [routerLink]="link(m.from)">{{ m.from.username }}</a></span><span class="nerdz_date"><time>{{ i18n.date(m.timestamp) }}</time></span><nz-votes [rate]="m.rate" [vote]="m.vote" (voted)="vote(m, $event)" /></div>
+          <div class="nerdz_message"><div [nzMessage]="m.message"></div></div>
+          <nz-reactions [reactions]="m.reactions" (reactionsChange)="change(m, { reactions: $event })" [path]="'/me/pms/' + peer(m).id + '/' + m.pmid" /></div> }
       </div>
       <nz-editor id="convfrm" [submit]="send" />
     }</div></main></div>` })
@@ -267,7 +269,7 @@ export class Pms {
     // opened, or something arrived: the stream does not say from whom
     effect(() => { this.session.tick(); const o = this.other() ?? ''; if (o !== this.shown) { this.messages.set([]); this.shown = o; } untracked(() => this.load(o)); });
   }
-  peer = (c: Conversation) => (c.from.id === this.session.me()?.info.id ? c.to : c.from);
+  peer = (c: Conversation | Pm) => (c.from.id === this.session.me()?.info.id ? c.to : c.from);
   unread = (c: Conversation) => c.toRead && c.from.id !== this.session.me()?.info.id;
   private async load(o: string) {
     try {
@@ -285,6 +287,11 @@ export class Pms {
   async older() {
     try { const m = this.messages(), l = await this.api.pms(this.shown, { older: m[0]?.pmid }); this.hasOlder.set(l.length === PAGE); this.messages.set([...l.reverse(), ...m]); }
     catch (e) { this.error.set(errorText(e)); }
+  }
+  change(m: Pm, to: Partial<Pm>) { this.messages.update((l) => l.map((x) => (x.pmid === m.pmid ? { ...x, ...to } : x))); }
+  async vote(m: Pm, vote: number) {
+    this.change(m, { vote, rate: m.rate - m.vote + vote });
+    try { await this.api.votePm(this.peer(m).id, m.pmid, vote); } catch (e) { this.change(m, { vote: m.vote, rate: m.rate }); this.error.set(errorText(e)); }
   }
   start() { if (this.to().trim()) this.router.navigate(['/pm', this.to().trim()]); }
   send = async (text: string) => { await this.api.sendPm(this.other()!, text, this.session.lang()); await this.load(this.other()!); };

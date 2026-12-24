@@ -1,11 +1,12 @@
 import { Component, ElementRef, OnInit, afterRenderEffect, computed, inject, input, model, output, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Api, PAGE, errorText } from '../core/api';
+import { Api, PAGE, errorText, postPath } from '../core/api';
 import { I18n } from '../core/i18n';
 import { Comment, Post, boardLink, boardName } from '../core/models';
 import { Session } from '../core/session';
 import { Avatar, Message } from './bits';
 import { Editor } from './editor';
+import { Reactions } from './reactions';
 
 @Component({ selector: 'nz-votes', host: { class: 'thumbs' }, template: `
   <span class="thumbs-counter" [class.nerdz_thumbsNumPos]="rate() > 0" [class.nerdz_thumbsNumNeg]="rate() < 0">{{ rate() > 0 ? '+' : '' }}{{ rate() }}</span>
@@ -16,7 +17,7 @@ import { Editor } from './editor';
 export class Votes { readonly rate = input(0); readonly vote = input(0); readonly voted = output<number>(); }
 
 @Component({
-  selector: 'div[nzComment]', imports: [RouterLink, Avatar, Message, Editor, Votes],
+  selector: 'div[nzComment]', imports: [RouterLink, Avatar, Message, Editor, Votes, Reactions],
   host: { class: 'singlecomment', '[id]': '"c" + comment().hcid' },
   template: `
     <a [routerLink]="link(comment().from)" [attr.aria-label]="comment().from.username"><img [nzAvatar]="comment().from.image" class="avatar" width="32" height="32" /></a>
@@ -37,11 +38,13 @@ export class Votes { readonly rate = input(0); readonly vote = input(0); readonl
         <nz-editor [text]="comment().message" [label]="t('save')" [cancellable]="true" [submit]="save" (cancelled)="editing.set(false)" />
       } @else { <div [nzMessage]="comment().message"></div> }
       @if (error()) { <div class="error" role="alert">{{ error() }}</div> }
-    </div>`,
+    </div>
+    <nz-reactions [reactions]="comment().reactions" (reactionsChange)="comment.set({ ...comment(), reactions: $event })" [path]="path() + '/comments/' + comment().hcid" />`,
 })
 export class CommentView {
   readonly comment = model.required<Comment>();
   readonly post = input.required<Post>();
+  readonly path = computed(() => postPath(this.post()));
   readonly removed = output();
   readonly quoted = output<string>();
   readonly editing = signal(false);
@@ -69,7 +72,7 @@ export class CommentView {
 }
 
 @Component({
-  selector: 'div[nzPost]', imports: [RouterLink, Avatar, Message, Editor, Votes, CommentView],
+  selector: 'div[nzPost]', imports: [RouterLink, Avatar, Message, Editor, Votes, CommentView, Reactions],
   // the ids of the templates of NERDZ, that the stylesheets of the themes read
   host: { '[id]': '"post" + post().hpid + (post().type === "project" ? "p" : "")' },
   template: `
@@ -103,6 +106,7 @@ export class CommentView {
           <div [nzMessage]="p.message"></div>
         </div>
       }
+      <nz-reactions [reactions]="p.reactions" (reactionsChange)="post.set({ ...p, reactions: $event })" [path]="path()" />
       <div class="post-actions">
         @if (long() && !expanded()) { <a class="more" tabindex="0" (click)="expanded.set(true)" (keydown.enter)="expanded.set(true)">&gt;&gt; {{ t('expand') }} &lt;&lt;</a> }
         <button type="button" class="linkbtn showcomments" [attr.aria-expanded]="!!comments()" (click)="comments() ? comments.set(null) : load()">{{ t('comments') }} ({{ p.comments }})</button>
@@ -143,6 +147,7 @@ export class PostView implements OnInit {
   readonly error = signal('');
   readonly link = boardLink;
   readonly name = boardName;
+  readonly path = computed(() => postPath(this.post()));
   readonly permalink = computed(() => [...boardLink(this.post().to), String(this.post().pid)]);
   private body = viewChild<ElementRef<HTMLElement>>('body');
   private api = inject(Api);

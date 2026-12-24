@@ -4,9 +4,13 @@ export interface Info {
   id: number; owner: Info | null; name: string; username: string; website: string; image: string;
   closed: boolean; type: BoardType; board: string;
 }
+/** a reaction everyone can use: from is who uploaded it, null for the basic ones */
+export interface ReactionImage { name: string; url: string; still: string; width: number; height: number; from?: { id: number; username: string } | null; }
+/** a reaction to a message, with how many users added it */
+export interface Reaction extends ReactionImage { count: number; reacted: boolean; }
 export interface Comment {
   hcid: number; hpid: number; from: Info; to: Info; message: string; lang: string; timestamp: number;
-  canEdit: boolean; canDelete: boolean; rate: number; vote: number; revisions: number;
+  canEdit: boolean; canDelete: boolean; rate: number; vote: number; revisions: number; reactions?: Reaction[];
 }
 export interface Post {
   hpid: number; pid: number; message: string; lang: string; news: boolean; closed: boolean;
@@ -14,7 +18,7 @@ export interface Post {
   timestamp: number; type: BoardType; canComment: boolean;
   /** false when the user already bookmarked (or lurks) the post */
   canBookmark: boolean; canLurk: boolean;
-  canEdit: boolean; canDelete: boolean; locked: boolean; matchedComments?: Comment[] | null;
+  canEdit: boolean; canDelete: boolean; locked: boolean; matchedComments?: Comment[] | null; reactions?: Reaction[];
 }
 export interface Relation {
   following: boolean; follower: boolean; blacklisted: boolean; whitelisted: boolean;
@@ -40,7 +44,7 @@ export interface Notification {
   others: string[]; preview: string; previewFrom?: string;
 }
 export interface Conversation { from: Info; to: Info; lastMessage: string; timestamp: number; toRead: boolean; }
-export interface Pm { pmid: number; from: Info; to: Info; message: string; timestamp: number; toRead: boolean; }
+export interface Pm { pmid: number; from: Info; to: Info; message: string; timestamp: number; toRead: boolean; rate: number; vote: number; reactions?: Reaction[]; }
 export interface Trends { popular: { tag: string }[]; newest: { tag: string }[]; }
 export type Settings = Record<string, string | boolean | string[]> & { languages: string[]; timezones: string[] };
 /** the name that identifies a board in a URL */
