@@ -1,0 +1,119 @@
+// The whole client against a real API, with the login of the website: see README.md, "Tests".
+//   APP (http://localhost:4200), HOSTS (Chrome's --host-resolver-rules), SPKI (the certificate
+//   of the local stack), NO_MEDIA (without a media host), VIDEO (a file to upload), OTHER_TOKEN (of another user), USERNAME, PASSWORD, CLIENT_ID, OUT (screenshots)
+import fs from 'node:fs';
+import puppeteer from 'puppeteer-core';
+const E = process.env, APP = E.APP || 'http://localhost:4200', OUT = E.OUT || 'e2e/out';
+fs.mkdirSync(OUT, { recursive: true });
+const chrome = [E.CHROME_PATH, '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && fs.existsSync(p));
+const browser = await puppeteer.launch({ executablePath: chrome, args: ['--no-first-run', '--blink-settings=preferredColorScheme=1',
+  `--host-resolver-rules=${E.HOSTS || 'MAP *.local.nerdz.eu 127.0.0.1:58443'}`, ...(E.SPKI ? [`--ignore-certificate-errors-spki-list=${E.SPKI}`] : []), ...(E.CI ? ['--no-sandbox'] : [])] });
+const page = await browser.newPage();
+page.setDefaultTimeout(8000);
+await page.setViewport({ width: 1440, height: 900 });
+let where = '', failed = 0, expected = null;
+const problem = (m) => { failed++; console.log('  FAIL', where, '-', m); };
+const mine = () => page.url().startsWith(APP);
+page.on('pageerror', (e) => mine() && problem('JS: ' + e.message));
+page.on('console', (m) => mine() && m.type() === 'error' && !expected?.test(m.text()) && !/gravatar|favicon/.test(m.location()?.url || '') && problem('console: ' + m.text() + ' ' + (m.location()?.url || '')));
+page.on('dialog', (d) => d.accept());
+await page.setRequestInterception(true);
+page.on('request', (r) => r.url() === APP + '/config.json' ? r.respond({ contentType: 'application/json', body: JSON.stringify({
+  clientId: { [APP]: E.CLIENT_ID || '100' }, api: '/api/v1', authorizeUrl: 'https://api.local.nerdz.eu/v1/oauth2/authorize',
+  streamUrl: 'wss://api.local.nerdz.eu/v1/stream/me/notifications', siteUrl: 'https://www.local.nerdz.eu' }) }) : r.continue());
+const step = async (name, fn) => { where = name; const n = failed; try { await fn(); } catch (e) { problem(e.message.split('\n')[0]); await page.screenshot({ path: `${OUT}/fail-${name.replace(/\W+/g, '_')}.png` }); } if (n === failed) console.log('  ok  ', name); };
+const quiet = () => new Promise((ok) => setTimeout(ok, 600));
+const go = (p) => page.goto(APP + p, { waitUntil: 'networkidle2' });
+const has = (sel, text) => page.waitForFunction((s, t) => [...document.querySelectorAll(s)].some((e) => e.textContent.includes(t)), {}, sel, text);
+const click = (sel, text) => page.evaluate((s, t) => { const e = [...document.querySelectorAll(s)].find((x) => !t || x.textContent.includes(t)); if (!e) throw new Error('no ' + s + ' ' + (t || '')); e.click(); }, sel, text);
+const type = async (sel, text) => { await page.waitForSelector(sel); await page.type(sel, text); };
+const text = 'e2e ' + Date.now(), POST = '#postlist > div[id^=post]:first-child';
+
+await step('a page asks for the login', async () => { await go('/bookmarks'); await has('.login button', 'NERDZ'); });
+await step('login with OAuth2 and PKCE', async () => {
+  await page.click('.login button');
+  await page.waitForSelector('#loginfrm input[name=username], input[name=authorized]');
+  const main = 'main #loginfrm';
+  await type(main + ' input[name=username]', E.USERNAME || 'tester');
+  await type(main + ' input[name=password]', E.PASSWORD || 'tester123');
+  await page.click(main + ' input[type=submit]');
+  await page.waitForSelector('form input[name=authorized_code]');
+  await Promise.all([page.waitForFunction(() => location.pathname === '/bookmarks', { timeout: 15000 }), page.$eval('form input[name=authorized_code]', (i) => i.form.requestSubmit())]);
+  await has('#title_left, #title_right', '');
+});
+await step('home, and the token refreshed when it expired', async () => {
+  expected = /401/;
+  await page.evaluate(() => { const s = JSON.parse(localStorage['nerdz-session']); s.access = 'expired'; localStorage['nerdz-session'] = JSON.stringify(s); });
+  await go('/'); await page.waitForSelector(POST); expected = null;
+});
+await step('new post', async () => { await type('#stdfrm textarea', text + ' **bold** #e2e <img src=x>'); await page.click('#stdfrm .send'); await has(POST, text); await has(POST + ' strong', 'bold'); });
+await step('vote, bookmark, lurk, mute, close and reopen', async () => {
+  await click(POST + ' .vote.up'); await has(POST + ' .thumbs-counter', '+1');
+  for (const i of [2, 3, 4]) await click(`${POST} .post-actions button:nth-of-type(${i})`);
+  await page.waitForSelector(POST + ' .bookmark-btn[aria-pressed=true]');
+  await click(POST + ' .subnav a', 'Ch'); await has(POST + ' .post_link', '🔒'); await quiet();
+  await go('/bookmarks'); await has(POST, text); await page.waitForSelector(POST + ' .bookmark-btn[aria-pressed=true]');
+  await click(POST + ' .subnav a', 'Ria'); await quiet();
+});
+await step('comment, edit it, delete it', async () => {
+  await click(POST + ' .showcomments'); await type(POST + ' .frmcomment textarea', 'first *comment*'); await page.click(POST + ' .frmcomment .send');
+  await has(POST + ' .singlecomment em', 'comment'); await has(POST + ' .showcomments', '(1)');
+  await click(POST + ' .singlecomment .edit'); await type(POST + ' .nerdz_comments textarea', ' edited'); await click(POST + ' .nerdz_comments .send');
+  await has(POST + ' .singlecomment .nerdz_comments', 'edited');
+  await click(POST + ' .delcomment'); await page.waitForSelector(POST + ' .yes'); await click(POST + ' .yes');
+  await page.waitForFunction((s) => !document.querySelector(s), {}, POST + ' .singlecomment');
+});
+await step('edit and delete the post', async () => {
+  await go('/'); await page.waitForSelector(POST);
+  await click(POST + ' .subnav .edit'); await type(POST + ' .nerdz_message textarea', ' changed'); await click(POST + ' .nerdz_message .send'); await has(POST, 'changed');
+  await click(POST + ' .subnav .delpost'); await page.waitForSelector(POST + ' .yes'); await click(POST + ' .yes');
+  await page.waitForFunction((t) => !document.querySelector('#postlist').textContent.includes(t), {}, text);
+});
+await step('profile: unfollow and follow', async () => { await go('/u/ada'); await click('.unfollow'); await page.waitForSelector('.follow'); await click('.follow'); await page.waitForSelector('.unfollow'); });
+await step('lists of people', async () => { await go('/u/tester?tab=followers'); await has('.follow-list-title', 'ada'); await go('/p/compilers?tab=members'); await has('.follow-list-title', 'other'); });
+await step('project, single post with its comments', async () => { await go('/p/compilers'); await has('.display-name', 'compilers'); await click(POST + ' .post_link'); await has('.singlecomment', 'first!'); });
+await step('a post that does not exist', async () => { expected = /400/; await go('/u/ada/999'); await page.waitForSelector('#center_col [role=alert]'); expected = null; });
+await step('search', async () => { await go('/'); await type('#footersearch input', 'css'); await page.keyboard.press('Enter'); await has('#searchterm', 'css'); await has('.matched-comment', 'css'); await go('/search?q=' + encodeURIComponent('#math')); await has('#postlist', 'Analytical'); });
+await step('directories', async () => { await go('/users'); await has('.follow-list-title', 'grace'); await type('main input[type=search]', 'lin'); await page.waitForFunction(() => document.querySelectorAll('.follow-list-item').length === 1); await go('/projects'); await has('.follow-list-title', 'compilers'); });
+await step('private messages', async () => { await go('/pm'); await click('.conversations a', 'other'); await has('#conversation', 'cool, show me!'); await type('#convfrm textarea', text); await page.click('#convfrm .send'); await has('#conversation .mine', text); });
+await step('a notification arrives while the page is open, opened and read', async () => { await go('/');
+  const r = await fetch(APP + '/api/v1/users/1/posts/2/comments', { method: 'POST', headers: { Authorization: 'Bearer ' + (E.OTHER_TOKEN || 'othertoken'), 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, lang: 'en' }) }); if (!r.ok) throw new Error('comment: ' + r.status);
+  await page.waitForSelector('.notifybtn .badge'); await page.click('.notifybtn'); await page.waitForSelector('.notification.unread'); await click('.notify-readall'); await page.waitForFunction(() => !document.querySelector('.notification.unread')); await page.waitForFunction(() => !document.querySelector('.notifybtn .badge')); });
+await step('the stream of the notifications is connected', async () => { await page.reload({ waitUntil: 'networkidle2' }); const c = await page.createCDPSession(); await c.send('Network.enable'); const got = new Promise((ok) => c.on('Network.webSocketHandshakeResponseReceived', (e) => ok(e.response.status))); page.reload(); const s = await Promise.race([got, new Promise((_, no) => setTimeout(() => no(new Error('no websocket')), 8000))]); if (s !== 101) throw new Error('status ' + s); });
+await step('settings are saved', async () => { await go('/settings'); await page.click('#tab-profile'); await page.waitForSelector('#s-telegram'); await page.$eval('#s-telegram', (e) => { e.value = ''; e.dispatchEvent(new Event('input')); }); await type('#s-telegram', 'e2e'); await page.click('#content input[type=submit]'); await has('[role=status]', 'Salvato'); await go('/u/tester'); await has('#right_col', 'e2e'); });
+const PAGES = ['/', '/u/tester', '/u/tester/2', '/p/compilers', '/pm/other', '/settings', '/users', '/search?q=css'];
+for (const ui of ['metro', 'xp', 'glass']) {
+  await step('theme ' + ui, async () => {
+    await page.setViewport({ width: 1440, height: 900 }); await go('/settings'); await page.click('#ui-' + ui); await quiet();
+    for (const width of [1440, 360]) { await page.setViewport({ width, height: 800 }); for (const p of PAGES) {
+      await go(p); if ((await page.evaluate(() => document.documentElement.dataset.ui)) !== ui) throw new Error('theme lost on ' + p);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); if (over > 0) problem(`${p} ${width}: overflow ${over}px`);
+      if (width === 1440 || p === '/' || p === '/u/tester') await page.screenshot({ path: `${OUT}/${ui}-${p.replace(/\W+/g, '_')}-${width}.png` });
+    } }
+    if (ui !== 'glass') { await page.setViewport({ width: 1440, height: 900 }); await go('/'); await page.click(ui === 'xp' ? '.start-button' : '.usermenu-toggle'); await page.waitForSelector('#logout', { visible: true }); await page.screenshot({ path: `${OUT}/${ui}-menu.png` }); await page.keyboard.press('Escape'); }
+    await page.setViewport({ width: 360, height: 800 }); await go('/'); await page.click('.menu-toggle'); await page.waitForFunction(() => document.querySelector('#left_col').getBoundingClientRect().x >= 0);
+  });
+}
+const png = E.IMAGE || 'public/images/default-avatar.png', mp4 = E.VIDEO;
+const pick = async (sel, files) => { await page.waitForSelector(sel); const i = await page.evaluateHandle((s) => document.querySelector(s).parentElement.querySelector('input[type=file]'), sel); await i.uploadFile(...files); };
+if (!E.NO_MEDIA) await step('media: upload in a post, the tab, the profile picture', async () => {
+  await page.setViewport({ width: 1440, height: 900 }); await go('/'); await type('#stdfrm textarea', text + ' media');
+  await pick('#stdfrm .media-upload', mp4 ? [png, mp4] : [png]);
+  await page.waitForFunction((n) => (document.querySelector('#stdfrm textarea').value.match(/https?:/g) || []).length === n && !document.querySelector('#stdfrm .send').disabled, { timeout: 60000 }, mp4 ? 2 : 1);
+  await page.click('#stdfrm .send'); await page.waitForSelector(POST + ' .message-image'); if (mp4) await page.waitForSelector(POST + ' video[poster]');
+  await page.screenshot({ path: OUT + '/media-post.png' });
+  await go('/u/ada?tab=media'); await has('nz-media-tab', ''); await go('/u/tester?tab=media'); await page.waitForSelector('.media-item img'); const n = (await page.$$('.media-item')).length;
+  await page.screenshot({ path: OUT + '/media-tab.png' });
+  const src = () => page.$eval('.profile-card .avatar-xl', (i) => i.src), before = await src();
+  await pick('.avatar-upload', [png]); await page.waitForFunction((b) => document.querySelector('.profile-card .avatar-xl').src !== b, {}, before);
+  await page.click('.avatar-remove'); await page.waitForFunction(() => /avatar\.256/.test(document.querySelector('.profile-card .avatar-xl').src));
+  // the post first: with it there, its file would be missing from the page
+  await go('/'); await page.waitForSelector(POST); await click(POST + ' .subnav .delpost'); await page.waitForSelector(POST + ' .yes'); await click(POST + ' .yes');
+  await page.waitForFunction((t) => !document.querySelector('#postlist').textContent.includes(t), {}, text + ' media');
+  await go('/u/tester?tab=media'); await page.waitForSelector('.media-item img');
+  await click('.media-delete'); await page.waitForFunction((c) => document.querySelectorAll('.media-item').length === c - 1, {}, n);
+});
+await step('logout', async () => { await page.setViewport({ width: 1440, height: 900 }); await go('/'); await page.click('#logout'); await has('.login button', 'NERDZ'); });
+await browser.close();
+console.log(failed ? `${failed} problem(s)` : 'all passed');
+process.exit(failed ? 1 : 0);

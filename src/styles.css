@@ -1,0 +1,54 @@
+/* What the client adds to the stylesheets of the themes (public/themes), made for the templates
+   of nerdz.eu: here the elements are the same, some are buttons or have a component around. */
+.nz-page, .contents { display: contents; }
+html:not([data-ui="xp"]) .window-title { display: none; }
+nz-editor, nz-post-list, nz-people { display: block; }
+nz-editor textarea { width: 100%; }
+.strong { font-weight: 700 !important; }
+#leftmenu .langs { gap: 0; }
+.preview-box { padding: 8px 2px; min-height: 64px; }
+.composer-bar .send { margin-left: 0; }
+.comment-form nz-editor { min-width: 0; }
+
+/* buttons that the themes know as links */
+button.vote, button.vote:hover, button.downarrow, button.downarrow:hover, button.act, button.act:hover {
+  min-height: 0; border-radius: 0; box-shadow: none; filter: none; background: none;
+}
+button.vote { padding: 0; border: 0; }
+button.downarrow { padding: 0; border-style: solid; background: none; }
+button.showcomments { box-shadow: none; background: none; }
+button.act { padding: 0; border: 0; }
+button:disabled { opacity: .55; cursor: default; }
+.message-image { display: block; max-width: min(100%, 480px); max-height: 480px; margin: 6px 0; }
+.nerdz-code-wrapper pre { margin: 0; }
+details.spoiler summary { cursor: pointer; }
+.list-end { height: 1px; }
+
+.follow-list-item-home { display: flex; align-items: center; }
+.follow-list-item-home .userrow { flex: 1; min-width: 0; }
+.conversations .last { display: block; max-height: 1.5em; overflow: hidden; }
+.conversations time { margin-left: auto; }
+.conversations .unread { box-shadow: inset 3px 0 var(--accent); }
+form.inline { display: flex; gap: 8px; margin-bottom: 12px; }
+.found { margin-bottom: 14px; }
+.page-head.card { display: block; }
+.page-head h1 { margin: 0; }
+.tabs a { text-decoration: none; }
+.tabs button { box-shadow: none; }
+#usermenu nz-theme-options { display: block; padding: 0 16px 8px; }
+#usermenu nz-theme-options .label { display: block; padding: 6px 0 4px; }
+
+/* the pickers, on the themes that have none of their own */
+html:not([data-ui="glass"]) .picker { display: flex; flex-wrap: wrap; gap: 4px; }
+html:not([data-ui="glass"]) .segmented .selected { outline: 2px solid var(--accent); }
+/* the swatches carry the attributes the themes read on <html>: theirs is only the colour */
+.login { text-align: center; }
+@media (width <= 760px) { #usermenu nz-theme-options { max-height: none; } }
+
+/* Glass makes every .btn a grey pill: the primary ones keep the tint */
+html[data-ui="glass"] .btn-primary { background: var(--accent-fill); color: var(--on-accent); }
+
+.message-video { display: block; max-width: min(100%, 560px); max-height: 80vh; aspect-ratio: auto 16 / 9; margin: 6px 0; }
+a.yt_frame { display: inline-flex !important; align-items: center; justify-content: center; font-size: 1.2em; text-decoration: none; cursor: pointer; }
+.avatar-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.avatar-settings .avatar-buttons { justify-content: flex-start; }

@@ -1,0 +1,31 @@
+# Serves the client and forwards /api to the API of NERDZ: from a browser the API can't be
+# called directly (its CORS headers are repeated, and do not allow Authorization).
+{
+	admin off
+	auto_https off
+}
+:8080 {
+	encode zstd gzip
+	header {
+		Content-Security-Policy "default-src 'self'; img-src * data:; media-src https:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://api.nerdz.eu; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	handle_path /api/* {
+		reverse_proxy {$NERDZ_API:https://api.nerdz.eu} {
+			header_up Host {upstream_hostport}
+			header_up -Origin
+			header_up -Cookie
+			header_down -Access-Control-*
+			header_down -Set-Cookie
+		}
+	}
+	handle {
+		root * /srv
+		@hashed path_regexp -[A-Z0-9]{8}\.(js|css)$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header ?Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

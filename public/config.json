@@ -1,0 +1,10 @@
+{
+  "clientId": {
+    "http://localhost:4200": "20",
+    "https://nerdz.drjest.dev": "19"
+  },
+  "api": "/api/v1",
+  "authorizeUrl": "https://api.nerdz.eu/v1/oauth2/authorize",
+  "streamUrl": "wss://api.nerdz.eu/v1/stream/me/notifications",
+  "siteUrl": "https://www.nerdz.eu"
+}
