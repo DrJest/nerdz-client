@@ -50,7 +50,7 @@ export class Theme {
       const v = this.get(o.attr);
       if (v && o.values.includes(v)) root.setAttribute(o.attr, v);
     }
-    const link = document.getElementById('theme-css') as HTMLLinkElement | null, href = `themes/${ui}.css`;
+    const link = document.getElementById('theme-css') as HTMLLinkElement | null, href = `themes/${ui}.css?v=${root.dataset['build']}`;
     if (link && link.getAttribute('href') !== href) link.setAttribute('href', href);
   }
 

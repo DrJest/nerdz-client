@@ -1,5 +1,7 @@
 <!doctype html>
-<html lang="it">
+<!-- data-build and ?v=: the Dockerfile puts a hash of public/ there. A CDN keeps the files without a
+     hash in their name (and even a passing error): a new version needs a new address -->
+<html lang="it" data-build="dev">
 <head>
   <meta charset="utf-8">
   <title>NERDZ</title>
@@ -7,10 +9,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Client alternativo per NERDZ, con i temi Metro, XP e Glass.">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <link rel="icon" href="favicon.ico">
-  <link rel="stylesheet" id="theme-css" href="themes/metro.css">
+  <link rel="icon" href="favicon.ico?v=dev">
+  <link rel="stylesheet" id="theme-css" href="themes/metro.css?v=dev">
   <!-- the saved theme before the first paint: the same rules as core/theme.ts -->
-  <script src="theme-boot.js"></script>
+  <script src="theme-boot.js?v=dev"></script>
 </head>
 <body><nz-root id="body"></nz-root></body>
 </html>
