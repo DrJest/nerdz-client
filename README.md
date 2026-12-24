@@ -30,12 +30,16 @@ NERDZ_API=http://127.0.0.1:58081 npm start     # con un'API locale
 
 ## Pubblicazione
 
+Ogni push sul branch `production` fa partire `.github/workflows/docker-image.yml`: test, immagine
+su `ghcr.io/drjest/nerdz-client` (`:production` e `:<commit>`), deploy via SSH sul server.
+
 ```sh
-docker build -t nerdz-client .
-docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 nerdz-client
+git push origin master:production
 ```
 
-Davanti serve l'HTTPS del server per `nerdz.drjest.dev`, verso la porta 8080. Un hosting di soli
+L'environment `production` di GitHub ha i secret `SERVER_HOST`, `SERVER_USERNAME`, `SERVER_SSH_KEY`,
+`DEPLOY_PATH` e la variabile `SERVICE_NAME`. Il container ascolta in HTTP sulla porta **80**:
+l'HTTPS lo mette il reverse proxy del server. Un hosting di soli
 file statici non basta: `/api` deve essere inoltrato all'API (`deploy/Caddyfile`), perché dal
 browser l'API non si può chiamare direttamente (i suoi header CORS sono ripetuti e non ammettono
 `Authorization`). Le notifiche in tempo reale vanno invece dirette a `wss://api.nerdz.eu`.
