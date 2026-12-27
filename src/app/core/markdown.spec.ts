@@ -31,6 +31,12 @@ describe('markdown', () => {
     expect(markdown('vedi https://example.com/v.mp4 ora')).not.toContain('<video');
     expect(markdown('https://example.com/a"onplay="x.mp4')).not.toContain('<video');
   });
+  it('shows the reactions named in the text', () => {
+    const images = new Map([['heart', 'https://i.nerdz.eu/a.webp'], ['30', 'https://i.nerdz.eu/b.webp']]);
+    expect(markdown('ciao :heart:, **:heart:**', images).match(/<img class="reaction-inline" src="https:\/\/i.nerdz.eu\/a.webp" alt=":heart:"/g)).toHaveLength(2);
+    for (const s of ['alle 10:30:45', 'a:heart:', 'xa:heart:', ':heart:s', '`:heart:`', ':nobody:']) expect(markdown(s, images)).not.toContain('<img');
+    expect(markdown(':heart:')).toContain(':heart:');
+  });
   it('leaves an unclosed tag as text', () => expect(markdown('[spoiler]\nx')).toContain('[spoiler]'));
 });
 

@@ -3,7 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Auth } from './auth';
 import { PublicMedia } from './media';
-import { BoardType, Comment, Conversation, Envelope, Info, Notification, Pm, Post, ProjectInfo, ReactionImage, Settings, Trends, UserInfo } from './models';
+import { BoardType, Comment, Conversation, Envelope, Info, Notification, Pm, Post, ProjectInfo, ReactionImage, Settings, Trends, UserInfo, Vote } from './models';
 
 type Query = Record<string, string | number | undefined>;
 export const PAGE = 10;
@@ -47,13 +47,18 @@ export class Api {
   votePost = (p: Post, vote: number) => this.call('POST', postPath(p) + '/votes', { vote });
   toggle = (p: Post, what: 'bookmarks' | 'lurks' | 'locks' | 'close', on: boolean) => this.call(on ? 'POST' : 'DELETE', `${postPath(p)}/${what}`);
 
-  /** newest first */
-  comments = (p: Post, query: { older?: number; newer?: number } = {}) => this.list<Comment>(postPath(p) + '/comments', { n: PAGE, ...query });
+  /** the last ones, oldest first: sorted here, the order of the API changed */
+  comments = async (p: Post, query: { older?: number } = {}) =>
+    (await this.list<Comment>(postPath(p) + '/comments', { n: PAGE, ...query })).sort((a, b) => a.hcid - b.hcid);
   comment = (p: Post, c: Comment) => this.get<Comment>(`${postPath(p)}/comments/${c.hcid}`);
   newComment = (p: Post, message: string, lang: string) => this.call('POST', postPath(p) + '/comments', { message, lang });
   editComment = (p: Post, c: Comment, message: string) => this.call('PUT', `${postPath(p)}/comments/${c.hcid}`, { message, lang: c.lang });
   deleteComment = (p: Post, c: Comment) => this.call('DELETE', `${postPath(p)}/comments/${c.hcid}`);
   voteComment = (p: Post, c: Comment, vote: number) => this.call('POST', `${postPath(p)}/comments/${c.hcid}/votes`, { vote });
+
+  /** who voted: path is the one of a post or of a comment, that names the user in another way */
+  votes = async (path: string): Promise<Vote[]> => (await this.list<{ from?: Info; user?: Info; vote: number }>(path + '/votes'))
+    .flatMap((v) => { const user = v.from ?? v.user; return user && v.vote ? [{ user, vote: v.vote }] : []; });
 
   /** path: of a post, a comment or a private message */
   react = (path: string, reaction: string, on: boolean) =>
@@ -61,7 +66,12 @@ export class Api {
   reacted = (path: string) => this.list<{ reaction: string; from: Info | null }>(path + '/reactions');
   /** the reactions to choose from: loaded once */
   readonly reactionImages = signal<ReactionImage[] | null>(null);
-  async loadReactionImages(again = false) { if (again || !this.reactionImages()) this.reactionImages.set(await this.list<ReactionImage>('/reactions')); }
+  private loadingImages: Promise<void> | null = null;
+  loadReactionImages(again = false): Promise<void> {
+    if (this.reactionImages() && !again) return Promise.resolve();
+    if (this.loadingImages && !again) return this.loadingImages;
+    return (this.loadingImages = this.list<ReactionImage>('/reactions').then((l) => this.reactionImages.set(l)).finally(() => (this.loadingImages = null)));
+  }
 
   follow = (type: BoardType, id: number, on: boolean) => this.call(on ? 'POST' : 'DELETE', `/me/following/${type}s/${id}`);
   blacklist = (id: number, on: boolean, motivation = '') =>
@@ -79,10 +89,11 @@ export class Api {
   counts = () => this.get<{ notifications: number; pms: number }>('/me/notifications/count');
   /** without a notification: all of them */
   markRead = (n?: Notification) => this.call('POST', '/me/notifications/read',
-    n ? (n.hpid ? { hpid: n.hpid, type: n.type } : { type: n.type, from: n.from.id, to: n.board.id }) : {});
+    n ? (n.hpid ? { hpid: n.hpid, type: n.type } : { type: n.type, from: n.from?.id ?? 0, to: n.board.id }) : {});
 
-  searchUsers = (q: string, offset = 0) => this.list<UserInfo>('/search/users', { q, n: 20, offset, order: q ? undefined : 'last' });
-  searchProjects = (q: string, offset = 0) => this.list<ProjectInfo>('/search/projects', { q, n: 20, offset, order: q ? undefined : 'newest' });
+  /** order: name, last (seen) or newest; a search has its own */
+  searchUsers = (q: string, offset = 0, order = 'last') => this.list<UserInfo>('/search/users', { q, n: 20, offset, order: q ? undefined : order });
+  searchProjects = (q: string, offset = 0, order = 'newest') => this.list<ProjectInfo>('/search/projects', { q, n: 20, offset, order: q ? undefined : order });
   searchPosts = (q: string, offset: number) => this.list<Post>('/search/posts',
     { q, n: PAGE, offset, hashtag: /^#\w+$/u.test(q) ? 1 : undefined });
   media = (id: string, older?: string) => this.list<PublicMedia>(`/users/${seg(id)}/media`, { n: 24, older });

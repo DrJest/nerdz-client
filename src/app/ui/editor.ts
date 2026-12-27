@@ -1,7 +1,7 @@
-import { Component, ElementRef, inject, input, model, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, inject, input, model, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { I18n } from '../core/i18n';
-import { errorText } from '../core/api';
+import { Api, errorText } from '../core/api';
 import { Media, mediaFiles, mediaMarkdown } from '../core/media';
 import { Message } from './bits';
 import { Pick } from './media';
@@ -13,7 +13,12 @@ import { Pick } from './media';
     @if (previewing()) { <div class="nerdz_message preview-box"><div [nzMessage]="text()"></div></div> }
     @else {
       <textarea #area [(ngModel)]="text" name="message" [rows]="rows()" [placeholder]="(placeholder() || t('message')) + '…'" [attr.aria-label]="placeholder() || t('message')"
-        (paste)="dropped($event, $event.clipboardData)" (drop)="dropped($event, $event.dataTransfer)" (keydown.control.enter)="go()" (keydown.meta.enter)="go()"></textarea>
+        (paste)="dropped($event, $event.clipboardData)" (drop)="dropped($event, $event.dataTransfer)" (input)="complete()" (click)="complete()" (blur)="typed.set(null)" (keydown)="key($event)" (keydown.control.enter)="go()" (keydown.meta.enter)="go()"></textarea>
+      @if (found().length) {
+        <div class="suggest" role="listbox" [attr.aria-label]="t('reactions')">@for (r of found(); track r.name; let i = $index) {
+          <!-- the pointer must not take the focus from the text -->
+          <button type="button" role="option" tabindex="-1" [attr.aria-selected]="i === choice()" (mousedown)="$event.preventDefault()" (click)="put(r.name)"><img [src]="r.still" alt="" height="20" /> :{{ r.name }}:</button> }</div>
+      }
     }
     <div class="composer-bar form-actions">
       <button type="button" class="linkbtn" [disabled]="!text().trim()" (click)="previewing.set(!previewing())">{{ t(previewing() ? 'write' : 'preview') }}</button>
@@ -41,8 +46,40 @@ export class Editor {
   readonly uploads = signal(0);
   readonly state = signal('');
   private media = inject(Media);
+  private api = inject(Api);
+  /** the name of a reaction being written, :na */
+  readonly typed = signal<string | null>(null);
+  readonly choice = signal(0);
+  readonly found = computed(() => {
+    const q = this.typed();
+    if (!q) return [];
+    const has = (this.api.reactionImages() ?? []).filter((r) => r.name.includes(q));
+    return [...has.filter((r) => r.name.startsWith(q)), ...has.filter((r) => !r.name.startsWith(q))].slice(0, 5);
+  });
   private static marks = 0;
   private area = viewChild<ElementRef<HTMLTextAreaElement>>('area');
+
+  private before() { const el = this.area()?.nativeElement; return el && el.selectionStart === el.selectionEnd ? el.value.slice(0, el.selectionStart) : ''; }
+  complete() {
+    const m = /(?:^|[^\p{L}\p{N}_:]):([a-z0-9_]{1,32})$/u.exec(this.before());
+    this.choice.set(0); this.typed.set(m?.[1] ?? null);
+    if (m) this.api.loadReactionImages().catch(() => undefined);
+  }
+  key(e: KeyboardEvent) {
+    const l = this.found(), step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!l.length || e.ctrlKey || e.metaKey) return;
+    if (step) this.choice.update((i) => (i + step + l.length) % l.length);
+    else if (e.key === 'Enter' || e.key === 'Tab') this.put(l[this.choice()].name);
+    else if (e.key === 'Escape') this.typed.set(null);
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  }
+  put(name: string) {
+    const el = this.area()!.nativeElement, at = el.selectionStart, start = this.before().lastIndexOf(':'), text = `:${name}: `;
+    this.typed.set(null);
+    this.text.set(el.value.slice(0, start) + text + el.value.slice(at).replace(/^ /, ''));
+    setTimeout(() => { el.focus(); el.setSelectionRange(start + text.length, start + text.length); });
+  }
 
   async go() {
     const text = this.text().trim();

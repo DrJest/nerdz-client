@@ -1,20 +1,15 @@
-import { Component, ElementRef, OnInit, afterRenderEffect, computed, inject, input, model, output, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnInit, afterRenderEffect, computed, effect, inject, input, model, output, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { Api, PAGE, errorText, postPath } from '../core/api';
 import { I18n } from '../core/i18n';
+import { FeedEvent, mergeComments } from '../core/live';
 import { Comment, Post, boardLink, boardName } from '../core/models';
 import { Session } from '../core/session';
 import { Avatar, Message } from './bits';
 import { Editor } from './editor';
 import { Reactions } from './reactions';
-
-@Component({ selector: 'nz-votes', host: { class: 'thumbs' }, template: `
-  <span class="thumbs-counter" [class.nerdz_thumbsNumPos]="rate() > 0" [class.nerdz_thumbsNumNeg]="rate() < 0">{{ rate() > 0 ? '+' : '' }}{{ rate() }}</span>
-  <span class="nerdz_thumbs">
-    <button type="button" class="vote up" [class.voted]="vote() === 1" [attr.aria-pressed]="vote() === 1" aria-label="+1" (click)="voted.emit(vote() === 1 ? 0 : 1)">▲</button>
-    <button type="button" class="vote down" [class.voted]="vote() === -1" [attr.aria-pressed]="vote() === -1" aria-label="-1" (click)="voted.emit(vote() === -1 ? 0 : -1)">▼</button>
-  </span>` })
-export class Votes { readonly rate = input(0); readonly vote = input(0); readonly voted = output<number>(); }
+import { Votes } from './votes';
 
 @Component({
   selector: 'div[nzComment]', imports: [RouterLink, Avatar, Message, Editor, Votes, Reactions],
@@ -25,7 +20,7 @@ export class Votes { readonly rate = input(0); readonly vote = input(0); readonl
       <a [routerLink]="link(comment().from)">{{ comment().from.username }}</a>
       <span class="nerdz_date">
         <time>{{ i18n.date(comment().timestamp) }}</time>
-        <nz-votes [rate]="comment().rate" [vote]="comment().vote" (voted)="vote($event)" />
+        <nz-votes [rate]="comment().rate" [vote]="comment().vote" [path]="path() + '/comments/' + comment().hcid" (voted)="vote($event)" />
         <button type="button" class="linkbtn" title="Quote" (click)="quoted.emit('[quote=' + comment().hcid + '|' + (post().type === 'project' ? 'p' : 'u') + ']')">❝</button>
         @if (comment().canEdit) { <button type="button" class="linkbtn edit" (click)="editing.set(true)">{{ t('edit') }}</button> }
         @if (comment().canDelete) { <button type="button" class="linkbtn delcomment" [attr.aria-label]="t('remove')" (click)="asking.set(true)">✕</button> }
@@ -83,7 +78,7 @@ export class CommentView {
       @if (p.type === 'project' || p.from.id !== p.to.id) { <span class="arrow">→</span><a [routerLink]="link(p.to)">{{ name(p.to) }}</a> }
       <div class="nerdz_date">
         <time>{{ i18n.date(p.timestamp) }}</time><span class="sep">·</span>
-        <nz-votes [rate]="p.rate" [vote]="p.vote" (voted)="vote($event)" />
+        <nz-votes [rate]="p.rate" [vote]="p.vote" [path]="path()" (voted)="vote($event)" />
         <a [routerLink]="permalink()" class="post_link" [class.closed]="p.closed" [title]="p.closed ? t('closed') : ''">#{{ p.pid }}@if (p.closed) { 🔒 }</a>
       </div>
     </div>
@@ -124,7 +119,7 @@ export class CommentView {
     @if (comments(); as list) {
       <div [id]="'commentlist' + p.hpid">
         @if (hasOlder()) { <div class="comments-nav"><button type="button" class="linkbtn" (click)="older()">{{ t('older') }}</button></div> }
-        @for (c of list; track c.hcid; let i = $index) { <div nzComment [comment]="c" (commentChange)="replace(i, $event)" [post]="p" (removed)="drop(c)" (quoted)="editor.insert($event + '\\n')"></div> }
+        @for (c of list; track c.hcid) { <div nzComment [comment]="c" (commentChange)="replace($event)" [post]="p" (removed)="drop(c)" (quoted)="editor.insert($event + '\\n')"></div> }
         <div class="comment-form" [hidden]="p.closed || !p.canComment">
           <img [nzAvatar]="session.me()?.info?.image" class="avatar" width="32" height="32" />
           <nz-editor #editor class="frmcomment" [placeholder]="t('comment')" [submit]="reply" />
@@ -149,6 +144,12 @@ export class PostView implements OnInit {
   readonly name = boardName;
   readonly path = computed(() => postPath(this.post()));
   readonly permalink = computed(() => [...boardLink(this.post().to), String(this.post().pid)]);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private hpid = computed(() => this.post().hpid);
+  private type = computed(() => this.post().type);
+  private opened = computed(() => !!this.comments());
+  private run = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private body = viewChild<ElementRef<HTMLElement>>('body');
   private api = inject(Api);
   readonly session = inject(Session);
@@ -161,6 +162,10 @@ export class PostView implements OnInit {
       const el = this.body()?.nativeElement;
       if (el && !this.single() && !this.long()) this.long.set(el.scrollHeight > 320);
     });
+    // the stream tells of the comments of the posts that have them open
+    effect((done) => { if (this.opened()) done(this.session.watch(this.type(), this.hpid())); });
+    this.session.feed.pipe(takeUntilDestroyed()).subscribe((e) => this.event(e));
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
   }
   ngOnInit() { if (this.single()) this.load(); }
 
@@ -169,21 +174,51 @@ export class PostView implements OnInit {
   load = () => this.try(async () => {
     const list = await this.api.comments(this.post());
     this.hasOlder.set(list.length === PAGE);
-    this.comments.set(list.reverse());
+    this.comments.set(list);
   });
   older = () => this.try(async () => {
     const now = this.comments() ?? [], list = await this.api.comments(this.post(), { older: now[0]?.hcid });
     this.hasOlder.set(list.length === PAGE);
-    this.comments.set([...list.reverse(), ...now]);
+    this.comments.set([...list, ...now]);
   });
   reply = async (text: string) => {
     await this.api.newComment(this.post(), text, this.session.lang());
-    const now = this.comments() ?? [], list = await this.api.comments(this.post(), { newer: now.at(-1)?.hcid });
-    // the API joins a comment to the previous one of the same author: then nothing is newer
-    if (list.length) this.comments.set([...now, ...list.reverse()]); else await this.load();
-    this.post.set(await this.api.post(this.post().type, String(this.post().to.id), this.post().pid));
+    await this.sync();
   };
-  replace(i: number, c: Comment) { this.comments.update((l) => l!.map((x, j) => (j === i ? c : x))); }
+  replace(c: Comment) { this.comments.update((l) => l!.map((x) => (x.hcid === c.hcid ? c : x))); }
+
+  /** the last comments again: the new ones, the ones a next comment of their author was joined to,
+      without the deleted ones */
+  private async sync() {
+    const run = ++this.run, p = this.post();
+    const [last, now] = await Promise.all([this.api.comments(p), this.api.post(p.type, String(p.to.id), p.pid)]);
+    if (run !== this.run) return; // asked again meanwhile
+    if (this.comments()) {
+      const m = mergeComments(last, this.comments()!, PAGE, (c) => this.busy(c.hcid));
+      this.comments.set(m.comments);
+      if (m.older !== undefined) this.hasOlder.set(m.older);
+    }
+    this.post.update((x) => ({ ...x, comments: now.comments, closed: now.closed, canComment: now.canComment }));
+  }
+  /** the user is changing or deleting it */
+  private busy(hcid: number) { return !!this.host.querySelector(`#c${hcid} :is(textarea, .delete-confirm)`); }
+
+  private event(e: FeedEvent | null) {
+    if (e && (e.kind !== this.type() || e.hpid !== this.hpid())) return;
+    if (e?.what === 'post_edit') { this.reread(); return; }
+    if ((e && !e.what.startsWith('comment')) || !this.opened()) return;
+    const list = this.comments()!, at = list.findIndex((c) => c.hcid === e?.hcid);
+    if (at >= 0 && !this.busy(e!.hcid!)) {
+      if (e!.what === 'comment_delete') this.comments.set(list.filter((c) => c.hcid !== e!.hcid));
+      // one of the last is in what sync asks for
+      else if (at < list.length - PAGE) this.api.comment(this.post(), list[at]).then((c) => this.replace(c), () => undefined);
+    }
+    this.timer ??= setTimeout(() => { this.timer = undefined; this.sync().catch(() => undefined); }, 300);
+  }
+  private async reread() {
+    const p = this.post(), now = await this.api.post(p.type, String(p.to.id), p.pid).catch(() => null);
+    if (now && !this.editing() && !this.asking()) this.post.set({ ...now, matchedComments: p.matchedComments });
+  }
   drop(c: Comment) {
     this.comments.update((l) => l!.filter((x) => x.hcid !== c.hcid));
     this.post.update((p) => ({ ...p, comments: p.comments - 1 }));

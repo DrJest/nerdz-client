@@ -21,11 +21,12 @@ export class Notifications {
   constructor() { effect(() => { this.session.tick(); untracked(() => this.load()); }); }
   unread = () => this.list()?.some((n) => !n.read);
   private async load() { try { this.list.set(await this.api.notifications()); } catch (e) { this.error.set(errorText(e)); } }
-  text = (n: Notification) => this.t('n_' + n.type).replace('{from}', n.from.username).replace('{board}', n.board.name).replace('{pid}', String(n.pid ?? ''));
+  text = (n: Notification) => this.t('n_' + n.type + (n.hcid ? '_comment' : '')).replace('{from}', n.from?.username ?? '').replace('{votes}', String(n.votes ?? '')).replace('{board}', n.board?.name ?? '').replace('{pid}', String(n.pid ?? ''));
   async readAll() { try { await this.api.markRead(); this.list.update((l) => l!.map((n) => ({ ...n, read: true }))); this.session.refresh(); } catch (e) { this.error.set(errorText(e)); } }
   go(n: Notification) {
     if (!n.read) this.api.markRead(n).then(() => this.session.refresh(), () => undefined);
-    const to = n.type === 'follower' ? ['/u', n.from.username] : [n.board.type === 'project' ? '/p' : '/u', n.board.name, ...(n.pid ? [String(n.pid)] : [])];
-    this.router.navigate(to); this.done.emit();
+    const to = n.type === 'follower' ? ['/u', n.from!.username] : n.pmid ? ['/pm', n.from!.username] : [n.board.type === 'project' ? '/p' : '/u', n.board.name, ...(n.pid ? [String(n.pid)] : [])];
+    // the votes lead to who voted
+    this.router.navigate(to, { queryParams: n.votes ? { votes: n.hcid ? 'c' + n.hcid : 'post' } : {} }); this.done.emit();
   }
 }

@@ -898,21 +898,46 @@ html[data-header="fixed"] #left_col.sticky, html[data-header="fixed"] #right_col
     text-decoration: none;
 }
 
-.follow-list-item-home .offline {
+.follow-list-item-home .name {
     color: var(--muted);
 }
 
+.follow-list-item-home.online .name {
+    color: var(--text);
+}
+
+/* online, and on what: N.presence sets the classes of the item (online, mobile, desktop) live */
 .follow-list-item-home .presence {
+    display: none;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+}
+
+.follow-list-item-home.online .presence {
+    display: flex;
+}
+
+.follow-list-item-home .dot {
     width: 8px;
     height: 8px;
-    margin-left: auto;
     border-radius: 0;
     background: var(--good);
 }
 
-.follow-list-item-home .offline + .presence,
-.follow-list-item-home .presence.off {
-    background: transparent;
+.on-mobile, .on-desktop {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--muted);
+}
+
+.follow-list-item-home .on-mobile, .follow-list-item-home .on-desktop {
+    display: none;
+}
+
+.follow-list-item-home.mobile .on-mobile, .follow-list-item-home.desktop .on-desktop {
+    display: block;
 }
 
 .gravatar-home, .avatar {
@@ -1011,6 +1036,35 @@ html[data-header="fixed"] #left_col.sticky, html[data-header="fixed"] #right_col
 
 #pmessage:empty {
     display: none;
+}
+
+/* ------------------------------------------------- new posts (N.feed) */
+
+/* takes no room: showing it must not move the posts that are being read */
+.feed-new {
+    position: sticky;
+    top: 10px;
+    z-index: 30;
+    height: 0;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+}
+
+.feed-new button {
+    background: var(--accent-fill);
+    border-color: transparent;
+    color: var(--on-accent);
+    font-weight: 600;
+}
+
+.feed-new button:hover {
+    background: var(--accent-fill);
+    text-decoration: underline;
+}
+
+html[data-header="fixed"] .feed-new {
+    top: calc(var(--topbar-h) + 10px);
 }
 
 /* ------------------------------------------------------------ posts */
@@ -1121,7 +1175,9 @@ html[data-header="fixed"] #left_col.sticky, html[data-header="fixed"] #right_col
 
 .vote.up.voted { color: var(--good) !important; }
 .vote.down.voted { color: var(--bad) !important; }
-.thumbs-counter { font-weight: 600; min-width: 1ch; text-align: right; }
+.thumbs-counter { min-width: 1ch; min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; font-weight: 600; text-align: right; }
+button.thumbs-counter { cursor: pointer; }
+button.thumbs-counter:hover { background: none; box-shadow: none; text-decoration: underline; }
 .nerdz_thumbsNumPos { color: var(--good); }
 .nerdz_thumbsNumNeg { color: var(--bad); }
 
@@ -2038,6 +2094,10 @@ th[id]:not(:empty) {
     user-select: none;
 }
 
+.tabs > a:hover {
+    text-decoration: none;
+}
+
 .tabs > *:hover {
     color: var(--text);
 }
@@ -2119,6 +2179,41 @@ th[id]:not(:empty) {
     min-height: 28px;
     padding: calc(3px * var(--sp)) calc(12px * var(--sp));
     font-size: .82em;
+}
+
+.online-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin: 0 5px;
+    border-radius: 0;
+    background: var(--good);
+}
+
+.follow-list-container .on-mobile, .follow-list-container .on-desktop {
+    margin-right: 4px;
+    vertical-align: -2px;
+}
+
+.list-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0 calc(12px * var(--sp));
+}
+
+.list-search {
+    display: flex;
+    flex: 1 1 220px;
+    gap: calc(8px * var(--sp));
+    max-width: 380px;
+    margin-bottom: calc(16px * var(--sp));
+}
+
+.list-search input {
+    flex: 1;
+    min-width: 0;
 }
 
 /* --------------------------------------------------------- simple pages */
@@ -2984,3 +3079,18 @@ table.formatting pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere
 .reaction-choose:hover, .reaction-choose:focus-visible { background: var(--accent-soft); }
 .reaction-choose img { display: block; width: auto; height: 22px; max-width: 100%; object-fit: contain; }
 .reaction-delete { position: absolute; top: 0; right: 0; width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--surface-2); color: var(--bad); font-size: 11px; line-height: 1; cursor: pointer; }
+.reaction-inline { width: auto; height: 1.6em; max-width: 5em; margin: 0; vertical-align: middle; object-fit: contain; } /* :name: in a message */
+
+/* --------------------------------------------------- who voted (N.votes in the site's jclass.js) */
+.votes-dialog { box-sizing: border-box; width: 300px; max-width: calc(100vw - 32px); max-height: 70vh; padding: 14px; border: 2px solid var(--accent); border-radius: 0; background: var(--surface); color: var(--text); box-shadow: none; }
+.votes-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.votes-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.votes-close { min-height: 0; margin: 0; padding: 0 6px; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.votes-close:hover { background: none; box-shadow: none; }
+.votes-dialog p { margin: 0; color: var(--muted); }
+.votes-dialog ul { margin: 0; padding: 0; list-style: none; }
+.votes-dialog li { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; }
+.votes-dialog li a { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.votes-dialog li img { flex: none; border-radius: 0; }
+.votes-dialog .up { color: var(--good); }
+.votes-dialog .down { color: var(--bad); }

@@ -54,14 +54,18 @@ browser l'API non si può chiamare direttamente (i suoi header CORS sono ripetut
 | `public/themes/` | i fogli di stile dei temi: gli elementi hanno gli id e le classi dei template di nerdz.eu |
 | `src/styles.css` | quello che il client aggiunge ai temi |
 
+Dal vivo arrivano, con un solo websocket (`core/session.ts`), i contatori, chi è online tra i seguiti e
+i post e i commenti nuovi, modificati o eliminati. Lo stream dice solo cosa è cambiato: il testo si
+chiede all'API. Finché il client è aperto l'utente risulta online, se non lo ha nascosto nelle impostazioni.
+
 I messaggi passano dal sanitizer di Angular. Il token sta nel `localStorage` e viaggia solo verso
-l'API (`/api` e il websocket delle notifiche).
+l'API (`/api` e il websocket). All'uscita viene revocato anche sul server.
 
 ## Test
 
 `npx ng test` per quelli unitari. `npm run e2e` prova tutto il client con un'API vera, accesso
 compreso: serve lo stack di `ci/stack.sh` di un template e l'API avviata sullo stesso database
-(le variabili sono in cima a `e2e/flow.mjs`).
+(le variabili sono in cima a `e2e/flow.mjs`; con `ONLY` si provano solo alcuni passi).
 
 ## Licenza
 

@@ -48,7 +48,7 @@ export class ThemeOptions {
         <label for="s-quotes">{{ t('quotes') }} ({{ t('onePerLine') }})</label><textarea id="s-quotes" name="quotes" [(ngModel)]="v['quotes']"></textarea>
         <label for="s-int">{{ t('interests') }} ({{ t('onePerLine') }})</label><textarea id="s-int" name="interests" [ngModel]="lines(v['interests'])" (ngModelChange)="v['interests'] = split($event)"></textarea>
       } @else {
-        <label for="s-lang">{{ t('boardLang') }}</label><select id="s-lang" name="boardLang" [(ngModel)]="v['boardLang']">@for (l of v.languages; track l) { <option [value]="l">{{ l }}</option> }</select>
+        <label for="s-lang">{{ t('boardLang') }}</label><select id="s-lang" name="lang" [(ngModel)]="v['lang']">@for (l of v.languages; track l) { <option [value]="l">{{ l }}</option> }</select>
         <label for="s-tz">{{ t('timezone') }}</label><select id="s-tz" name="timezone" [(ngModel)]="v['timezone']">@for (z of v.timezones; track z) { <option [value]="z">{{ z }}</option> }</select>
         @for (k of flags; track k[0]) { <span class="label"></span><label class="check"><input type="checkbox" [name]="k[0]" [(ngModel)]="v[k[0]]" /> {{ t(k[1]) }}</label> }
       }
@@ -68,11 +68,11 @@ export class Settings {
   lines = (v: unknown) => ((v as string[]) ?? []).join('\n');
   split = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
   async save() {
-    const v = this.values.value()!, keys = this.tab() === 'profile' ? [...TEXT, 'biography', 'quotes', 'interests'] : ['boardLang', 'timezone', ...this.flags.map((f) => f[0])];
+    const v = this.values.value()!, keys = this.tab() === 'profile' ? [...TEXT, 'biography', 'quotes', 'interests'] : ['lang', 'timezone', ...this.flags.map((f) => f[0])];
     this.busy.set(true); this.result.set('');
     try {
       await this.api.saveSettings(Object.fromEntries(keys.map((k) => [k, v[k]])) as Partial<Values>);
-      this.session.lang.set(String(v['boardLang'])); this.failed.set(false); this.result.set(this.t('saved'));
+      this.session.lang.set(String(v['lang'])); this.failed.set(false); this.result.set(this.t('saved'));
     } catch (e) { this.failed.set(true); this.result.set(errorText(e)); } finally { this.busy.set(false); }
   }
 }

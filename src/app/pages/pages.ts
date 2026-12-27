@@ -1,18 +1,19 @@
-import { Component, computed, effect, inject, input, resource, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, resource, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, PAGE, errorText } from '../core/api';
+import { Api, PAGE, errorText, postPath } from '../core/api';
 import { Auth } from '../core/auth';
 import { I18n } from '../core/i18n';
 import { BoardType, Conversation, Pm, ProjectInfo, UserInfo, boardLink, boardName } from '../core/models';
 import { Session } from '../core/session';
-import { Avatar, Message } from '../ui/bits';
+import { Avatar, Devices, Message } from '../ui/bits';
 import { Composer, LANGS } from '../ui/composer';
 import { Editor } from '../ui/editor';
 import { AvatarButtons, MediaTab } from '../ui/media';
-import { PostView, Votes } from '../ui/post';
+import { PostView } from '../ui/post';
 import { Loader, PostList } from '../ui/post-list';
 import { Reactions } from '../ui/reactions';
+import { Voters, Votes } from '../ui/votes';
 
 const page = { class: 'nz-page' };
 const http = (u: string) => (/^https?:\/\//i.test(u) ? u : 'https://' + u);
@@ -25,7 +26,7 @@ const http = (u: string) => (/^https?:\/\//i.test(u) ? u : 'https://' + u);
   }` })
 export class TrendsView { private api = inject(Api); readonly t = inject(I18n).t; readonly trends = resource({ loader: () => this.api.trends() }); }
 
-@Component({ imports: [RouterLink, PostList, Composer, TrendsView, Avatar], host: page, template: `
+@Component({ imports: [RouterLink, PostList, Composer, TrendsView, Avatar, Devices], host: page, template: `
   <div id="main">
     <aside id="left_col" class="drawer sticky" [attr.aria-label]="t('menu')">
       <div class="title">NERDZ</div>
@@ -41,14 +42,14 @@ export class TrendsView { private api = inject(Api); readonly t = inject(I18n).t
     </aside>
     <main id="center_col" class="page">
       @if (session.me(); as me) { <nz-composer [to]="me.info.id" [canNews]="true" (sent)="list().reload()" /> }
-      <nz-post-list [loader]="loader()" />
+      <nz-post-list [loader]="loader()" live="home" />
     </main>
     <aside id="right_col" class="page aside-secondary sticky">
-      @if (people.hasValue() && people.value().length) {
-        <div class="title">{{ t('youFollow') }} · {{ people.value().length }}</div>
-        <div id="rightmenu"><ul class="follow-list-home">@for (u of people.value(); track u.info.id) {
-          <li class="follow-list-item-home"><a class="userrow" [routerLink]="link(u.info)"><img [nzAvatar]="u.info.image" class="gravatar-home" width="32" height="32" />
-            <span [class.offline]="!u.personal.online">{{ u.info.username }}</span><span class="presence" [class.off]="!u.personal.online"></span></a></li> }</ul></div>
+      @if (followed().length) {
+        <div class="title">{{ t('youFollow') }} · <span class="presence-count">{{ onlineCount() }}</span>/{{ followed().length }}</div>
+        <div id="rightmenu"><ul class="follow-list-home presence-list" (mouseenter)="over.set(true)" (mouseleave)="over.set(false)">@for (u of ordered(); track u.info.id) {
+          <li class="follow-list-item-home" [class.online]="u.on" [class.mobile]="u.on?.includes('mobile')" [class.desktop]="u.on?.includes('desktop')"><a class="userrow" [routerLink]="link(u.info)"><img [nzAvatar]="u.info.image" class="gravatar-home" width="32" height="32" />
+            <span class="name">{{ u.info.username }}</span><span class="presence"><nz-devices [on]="u.on" /><span class="dot"></span></span></a></li> }</ul></div>
       }
     </aside>
   </div>` })
@@ -62,15 +63,32 @@ export class Home {
   private api = inject(Api);
   readonly list = viewChild.required(PostList);
   readonly loader = computed<Loader>(() => { const o = { following: !!this.following(), lang: this.lang() }; return (last) => this.api.home(last, o); });
-  readonly people = resource({ params: () => this.session.me()?.info.id, loader: async ({ params }) =>
-    (await this.api.people('user', String(params), 'following/users')).sort((a, b) => +b.personal.online - +a.personal.online || a.info.username.localeCompare(b.info.username)) });
+  readonly people = resource({ params: () => this.session.me()?.info.id, loader: ({ params }) => this.api.people('user', String(params), 'following/users') });
+  /** on: the devices of who is online, as the stream says; before it, as they were when the page opened */
+  readonly followed = computed(() => {
+    const online = this.session.online();
+    return (this.people.hasValue() ? this.people.value() : []).map((u) => ({ info: u.info, on: online ? online.get(u.info.id) : u.personal.online ? u.personal.devices ?? [] : undefined }))
+      .sort((a, b) => +!!b.on - +!!a.on || a.info.username.localeCompare(b.info.username));
+  });
+  readonly onlineCount = computed(() => this.followed().filter((u) => u.on).length);
+  /** the mouse is on the list: nobody moves from under it */
+  readonly over = signal(false);
+  readonly ordered = linkedSignal<{ list: ReturnType<Home['followed']>; over: boolean }, ReturnType<Home['followed']>>({
+    source: () => ({ list: this.followed(), over: this.over() }),
+    computation: ({ list, over }, old) => {
+      if (!over || !old || old.value.length !== list.length) return list;
+      const at = new Map(old.value.map((u, i) => [u.info.id, i]));
+      return [...list].sort((a, b) => (at.get(a.info.id) ?? 0) - (at.get(b.info.id) ?? 0));
+    },
+  });
 }
 
-@Component({ selector: 'nz-people', imports: [RouterLink, Avatar], template: `
+@Component({ selector: 'nz-people', imports: [RouterLink, Avatar, Devices], template: `
   <ol class="follow-list">
     @for (x of items(); track x.info.type + x.info.id) {
       <li class="follow-list-item"><a [routerLink]="link(x.info)" tabindex="-1" aria-hidden="true"><img [nzAvatar]="x.info.image" [size]="104" class="gravatar" width="52" height="52" /></a>
-        <div class="follow-list-container"><a [routerLink]="link(x.info)" class="follow-list-title">{{ name(x.info) }}</a><div class="light">{{ sub(x) }}</div></div></li>
+        <div class="follow-list-container"><a [routerLink]="link(x.info)" class="follow-list-title">{{ name(x.info) }}</a>
+          @if ('personal' in x && x.personal.online) { <span class="online-dot" role="img" [title]="t('online')" [attr.aria-label]="t('online')"></span><nz-devices [on]="x.personal.devices" /> }<div class="light">{{ sub(x) }}</div></div></li>
     } @empty { <li>{{ t('nothing') }}</li> }
   </ol>` })
 export class People {
@@ -80,7 +98,7 @@ export class People {
 }
 
 /** a board: the profile of a user or a project. tab is a list of people, pid a single post */
-@Component({ imports: [RouterLink, Avatar, Message, PostList, Composer, People, PostView, MediaTab, AvatarButtons], host: page, template: `
+@Component({ imports: [RouterLink, Avatar, Devices, Message, PostList, Composer, People, PostView, MediaTab, AvatarButtons], host: page, template: `
   <div id="main" class="split" [class.project]="type() === 'project'" [class.show-extra]="extra()">
   @if (board.error(); as e) { <main id="center_col"><div class="card error" role="alert">{{ err(e) }}</div></main> }
   @else if (board.value(); as b) {
@@ -91,7 +109,7 @@ export class People {
         <h1 class="display-name">{{ name(b.info) }}</h1>
         @if (b.user; as u) {
           <div class="handle">{{ u.personal.name }} {{ u.personal.surname }}</div>
-          <div class="presence-line"><span class="dot" [class.on]="u.personal.online"></span>{{ t(u.personal.online ? 'online' : 'offline') }}</div>
+          <div class="presence-line"><span class="dot" [class.on]="devices()"></span>{{ t(devices() ? 'online' : 'offline') }} <nz-devices [on]="devices()" /></div>
           @if (mine()) { <div class="profile-actions"><nz-avatar-buttons (changed)="picture()" /></div> }
           @else { <div class="profile-actions">
             <button type="button" [class]="u.relation?.following ? 'unfollow' : 'follow'" (click)="follow(!u.relation?.following)">{{ t(u.relation?.following ? 'unfollow' : 'follow') }}</button>
@@ -133,7 +151,7 @@ export class People {
         @else if (single.error()) { <p class="card error" role="alert">{{ err(single.error()) }}</p> }
       } @else {
         @if (canWrite()) { <nz-composer [type]="type()" [to]="b.info.id" [canNews]="mine() || !!b.project?.details?.owner || !!b.project?.details?.member" (sent)="list()?.reload()" /> }
-        <nz-post-list [loader]="loader()" />
+        <nz-post-list [loader]="loader()" [live]="live()" />
       }
     </main>
     <aside id="right_col" class="page sticky">
@@ -149,6 +167,8 @@ export class Board {
   readonly name_ = input.required<string>({ alias: 'name' });
   readonly pid = input<string>();
   readonly tab = input<string>();
+  /** post, or c and the id of a comment: opens who voted it */
+  readonly votes = input<string>();
   readonly extra = signal(false);
   readonly error = signal('');
   readonly link = boardLink; readonly name = boardName; readonly err = errorText;
@@ -167,6 +187,24 @@ export class Board {
       return this.api.people(p.type, p.name, p.tab === 'following' ? 'following/users' : p.tab === 'friends' ? 'friends' : p.tab === 'members' ? 'members' : 'followers');
     } });
   readonly loader = computed<Loader>(() => { const type = this.type(), name = this.name_(); return (last) => this.api.posts(type, name, last); });
+  readonly live = computed(() => { const b = this.board.hasValue() ? this.board.value() : undefined; return b ? { kind: this.type(), board: b.info.id } : null; });
+  /** of a user that is online: live when it is followed, the stream tells only of them */
+  readonly devices = computed(() => {
+    const u = this.board.hasValue() ? this.board.value()?.user : undefined, online = this.session.online();
+    return u?.relation?.following && online ? online.get(u.info.id) : u?.personal.online ? u.personal.devices ?? [] : undefined;
+  });
+  private voters = inject(Voters);
+  constructor() {
+    effect(() => {
+      const votes = /^(?:post|c(\d+))$/.exec(this.votes() ?? ''), post = this.single.hasValue() ? this.single.value() : undefined;
+      if (!votes || !post) return;
+      untracked(() => {
+        this.voters.of.set(postPath(post) + (votes[1] ? '/comments/' + votes[1] : ''));
+        // once: not again when the page is reloaded
+        this.router.navigate([], { queryParams: {}, replaceUrl: true });
+      });
+    });
+  }
   readonly mine = computed(() => !!this.board.value()?.user && this.board.value()!.info.id === this.session.me()?.info.id);
   readonly canWrite = computed(() => { const b = this.board.value(); if (!b) return false; const d = b.project?.details;
     return !b.info.closed || this.mine() || !!d?.owner || !!d?.member || !!b.user?.relation?.whitelisted; });
@@ -204,22 +242,28 @@ export class Search {
 @Component({ imports: [People, FormsModule], host: page, template: `
   <div id="main" class="wide"><main id="center_col"><div class="card">
     <h1>{{ t(kind()) }}</h1>
-    <input type="search" name="q" [ngModel]="q()" (ngModelChange)="typed($event)" [placeholder]="t('search') + '…'" [attr.aria-label]="t('search')" />
+    <div class="list-tools">
+      <div class="tabs" role="group" [attr.aria-label]="t('sort')">@for (o of orders(); track o[0]) { <button type="button" [class.active]="!q() && order() === o[0]" [attr.aria-pressed]="!q() && order() === o[0]" (click)="sort(o[0])">{{ t(o[1]) }}</button> }</div>
+      <div class="list-search"><input type="search" name="q" [ngModel]="q()" (ngModelChange)="typed($event)" [placeholder]="t('search') + '…'" [attr.aria-label]="t('search')" /></div>
+    </div>
     <nz-people [items]="items()" />
     @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
     @if (more()) { <div class="pager"><button type="button" (click)="load()">{{ t('more') }}</button></div> }
   </div></main></div>` })
 export class Directory {
   readonly kind = input.required<'users' | 'projects'>();
+  readonly orders = computed(() => [...(this.kind() === 'users' ? [['last', 'byLast']] : []), ['newest', 'byNewest'], ['name', 'byName']]);
+  readonly order = linkedSignal(() => this.orders()[0][0]);
   readonly q = signal(''); readonly items = signal<(UserInfo | ProjectInfo)[]>([]); readonly more = signal(false); readonly error = signal('');
   private api = inject(Api); readonly t = inject(I18n).t;
   private run = 0; private timer: ReturnType<typeof setTimeout> | undefined;
   constructor() { effect(() => { this.kind(); untracked(() => { this.q.set(''); this.load(true); }); }); }
+  sort(order: string) { this.order.set(order); this.q.set(''); this.load(true); }
   typed(v: string) { this.q.set(v); clearTimeout(this.timer); this.timer = setTimeout(() => this.load(true), 300); }
   async load(reset = false) {
     const run = ++this.run, q = this.q().trim(), before = reset ? [] : this.items();
     try {
-      const l: (UserInfo | ProjectInfo)[] = await (this.kind() === 'users' ? this.api.searchUsers(q, before.length) : this.api.searchProjects(q, before.length));
+      const l: (UserInfo | ProjectInfo)[] = await (this.kind() === 'users' ? this.api.searchUsers(q, before.length, this.order()) : this.api.searchProjects(q, before.length, this.order()));
       if (run !== this.run) return;
       this.error.set(''); this.items.set([...before, ...l]);
       this.more.set(!q && l.length === 20); // a search has one page, the directory many

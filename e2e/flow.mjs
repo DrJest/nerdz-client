@@ -1,6 +1,6 @@
 // The whole client against a real API, with the login of the website: see README.md, "Tests".
 //   APP (http://localhost:4200), HOSTS (Chrome's --host-resolver-rules), SPKI (the certificate
-//   of the local stack), NO_MEDIA (without a media host), VIDEO (a file to upload), OTHER_TOKEN (of another user), USERNAME, PASSWORD, CLIENT_ID, OUT (screenshots)
+//   of the local stack), NO_MEDIA (without a media host), VIDEO (a file to upload), OTHER_TOKEN (of another user, that the first one follows), API (http://127.0.0.1:58081, for the stream of that user), USERNAME, PASSWORD, CLIENT_ID, OUT (screenshots), ONLY (a regular expression: some steps)
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 const E = process.env, APP = E.APP || 'http://localhost:4200', OUT = E.OUT || 'e2e/out';
@@ -21,9 +21,12 @@ await page.setRequestInterception(true);
 page.on('request', (r) => r.url() === APP + '/config.json' ? r.respond({ contentType: 'application/json', body: JSON.stringify({
   clientId: { [APP]: E.CLIENT_ID || '100' }, api: '/api/v1', authorizeUrl: 'https://api.local.nerdz.eu/v1/oauth2/authorize',
   streamUrl: 'wss://api.local.nerdz.eu/v1/stream/me/notifications', siteUrl: 'https://www.local.nerdz.eu' }) }) : r.continue());
-const step = async (name, fn) => { where = name; const n = failed; try { await fn(); } catch (e) { problem(e.message.split('\n')[0]); await page.screenshot({ path: `${OUT}/fail-${name.replace(/\W+/g, '_')}.png` }); } if (n === failed) console.log('  ok  ', name); };
+// ONLY: the steps to run, after the login: parts can run at the same time
+const step = async (name, fn) => { if (E.ONLY && !/login|^logout/.test(name) && !new RegExp(E.ONLY).test(name)) return; where = name; const n = failed; try { await fn(); } catch (e) { problem(e.message.split('\n')[0]); await page.screenshot({ path: `${OUT}/fail-${name.replace(/\W+/g, '_')}.png` }); } if (n === failed) console.log('  ok  ', name); };
 const quiet = () => new Promise((ok) => setTimeout(ok, 600));
-const go = (p) => page.goto(APP + p, { waitUntil: 'networkidle2' });
+// Chrome drops the keys and the clicks that come before the page is painted
+const painted = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 100)))));
+const go = async (p) => { await page.goto(APP + p, { waitUntil: 'networkidle2' }); await painted(); };
 const has = (sel, text) => page.waitForFunction((s, t) => [...document.querySelectorAll(s)].some((e) => e.textContent.includes(t)), {}, sel, text);
 const click = (sel, text) => page.evaluate((s, t) => { const e = [...document.querySelectorAll(s)].find((x) => !t || x.textContent.includes(t)); if (!e) throw new Error('no ' + s + ' ' + (t || '')); e.click(); }, sel, text);
 const type = async (sel, text) => { await page.waitForSelector(sel); await page.type(sel, text); };
@@ -80,6 +83,56 @@ await step('a notification arrives while the page is open, opened and read', asy
   const r = await fetch(APP + '/api/v1/users/1/posts/2/comments', { method: 'POST', headers: { Authorization: 'Bearer ' + (E.OTHER_TOKEN || 'othertoken'), 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, lang: 'en' }) }); if (!r.ok) throw new Error('comment: ' + r.status);
   await page.waitForSelector('.notifybtn .badge'); await page.click('.notifybtn'); await page.waitForSelector('.notification.unread'); await click('.notify-readall'); await page.waitForFunction(() => !document.querySelector('.notification.unread')); await page.waitForFunction(() => !document.querySelector('.notifybtn .badge')); });
 await step('the stream of the notifications is connected', async () => { await page.reload({ waitUntil: 'networkidle2' }); const c = await page.createCDPSession(); await c.send('Network.enable'); const got = new Promise((ok) => c.on('Network.webSocketHandshakeResponseReceived', (e) => ok(e.response.status))); page.reload(); const s = await Promise.race([got, new Promise((_, no) => setTimeout(() => no(new Error('no websocket')), 8000))]); if (s !== 101) throw new Error('status ' + s); });
+// what another user does while the page is open
+const api = async (method, path, body, token = E.OTHER_TOKEN || 'othertoken') => {
+  const r = await fetch(APP + '/api/v1' + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
+  return (await r.json().catch(() => ({}))).data;
+};
+const gone = (sel, t) => page.waitForFunction((s, x) => ![...document.querySelectorAll(s)].some((e) => e.textContent.includes(x)), {}, sel, t);
+const other = async (message) => { await api('POST', '/me/posts', { message, lang: 'en' }); return (await api('GET', '/me/posts?n=1'))[0]; };
+await step('live: new posts, edited, deleted, with a button further down', async () => {
+  await go('/'); await page.waitForSelector(POST); await quiet();
+  const a = await other(text + ' live A'); await has(POST, 'live A');
+  await api('PUT', '/me/posts/' + a.pid, { message: text + ' live A changed', lang: 'en' }); await has(POST, 'live A changed');
+  await page.evaluate(() => scrollTo(0, 400)); const b = await other(text + ' live B'); await page.waitForSelector('.feed-new button', { visible: true });
+  if (await page.evaluate((t) => document.querySelector('#postlist').textContent.includes(t), text + ' live B')) throw new Error('shown while reading');
+  await page.screenshot({ path: OUT + '/new-posts.png' }); await page.click('.feed-new button'); await has(POST, 'live B'); await page.waitForFunction(() => scrollY < 9 && !document.querySelector('.feed-new'));
+  await api('DELETE', '/me/posts/' + b.pid); await gone('#postlist > div', text + ' live B'); await api('DELETE', '/me/posts/' + a.pid); await gone('#postlist > div', text + ' live A');
+  await go('/p/compilers'); await page.waitForSelector(POST); await quiet(); const c = await other(text + ' elsewhere'); await quiet(); await quiet();
+  if (await page.evaluate(() => document.querySelector('#postlist').textContent.includes('elsewhere'))) throw new Error('a post of another board'); await api('DELETE', '/me/posts/' + c.pid);
+});
+await step('live: comments, while the user writes one', async () => {
+  await go('/u/tester/2'); await page.waitForSelector('.singlecomment'); await type('.frmcomment textarea', 'half a comment'); await quiet();
+  const base = '/users/1/posts/2/comments'; await api('POST', base, { message: text + ' one', lang: 'en' }); await has('.singlecomment', text + ' one');
+  // joined to the one before, of the same author
+  await api('POST', base, { message: text + ' two', lang: 'en' }); await has('.singlecomment', text + ' two');
+  const ids = await page.$$eval('.singlecomment', (l) => l.map((c) => Number(c.id.slice(1)))); if (ids.length < 3 || ids.some((x, i) => i && x < ids[i - 1])) throw new Error('order of the comments: ' + ids);
+  for (const c of (await api('GET', base + '?n=10')).filter((x) => x.message.includes(text + ' one') || x.message.includes(text + ' two'))) await api('DELETE', `${base}/${c.hcid}`);
+  await gone('.singlecomment', text + ' two');
+  const now = await page.evaluate(() => [document.querySelector('.frmcomment textarea').value, document.activeElement.name]); if (now.join() !== 'half a comment,message') throw new Error('the comment became ' + now);
+});
+await step('live: who is online, and on what', async () => {
+  const id = (await api('GET', '/me')).info.id, item = (await api('GET', '/me')).info.username; await go('/'); await has('.presence-list .name', item);
+  const ws = new WebSocket((E.API || 'http://127.0.0.1:58081').replace('http', 'ws') + '/v1/stream/me/notifications', ['nerdz', 'nerdz.online', 'nerdz.mobile', 'access_token.' + (E.OTHER_TOKEN || 'othertoken')]);
+  await page.waitForFunction((n) => [...document.querySelectorAll('.presence-list li.online.mobile')].some((l) => l.textContent.includes(n)), { timeout: 15000 }, item); ws.close();
+  await has('.presence-count', ''); await go('/u/' + item); await page.waitForSelector('.presence-line .dot.on'); await page.waitForSelector('.presence-line .on-mobile');
+  const me = await api('GET', '/users/1'); if (!me.personal.online || !me.personal.devices.includes('desktop')) throw new Error('the user of the client is not online: ' + id);
+});
+await step('who voted', async () => {
+  await go('/u/tester/2'); await click('#postlist > div > .nerdz_from .thumbs-counter'); await page.waitForFunction(() => document.querySelectorAll('.votes-dialog[open] li').length > 1); await has('.votes-dialog .down', '-1'); await page.screenshot({ path: OUT + '/votes.png' });
+  await click('.votes-close'); await page.waitForFunction(() => !document.querySelector('.votes-dialog[open]')); await page.waitForSelector('.singlecomment'); await click('.singlecomment .thumbs-counter'); await has('.votes-dialog[open] p, .votes-dialog[open] li', '');
+});
+await step('the notification of the votes leads to who voted', async () => {
+  await go('/'); await page.click('.notifybtn'); await has('.notification', 'voti'); await page.screenshot({ path: OUT + '/notifications.png' }); await click('.notification', 'voti'); await page.waitForSelector('.votes-dialog[open] li');
+  await page.waitForFunction(() => !location.search);
+});
+await step('reactions in the text, and their names completed', async () => {
+  await go('/u/tester'); await type('#stdfrm textarea', text + ' wow :hear'); await page.waitForSelector('.suggest button'); await page.screenshot({ path: OUT + '/complete.png' }); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => /wow :heart: $/.test(document.querySelector('#stdfrm textarea').value)); await page.click('#stdfrm .send'); await page.waitForSelector(POST + ' img.reaction-inline[alt=":heart:"]');
+  await click(POST + ' .subnav .delpost'); await page.waitForSelector(POST + ' .yes'); await click(POST + ' .yes'); await gone('#postlist', text + ' wow');
+});
+await step('the directory has its orders', async () => { await go('/users'); await page.waitForSelector('.follow-list-title'); await page.click('.list-tools .tabs button:last-child'); await page.waitForFunction(() => { const l = [...document.querySelectorAll('.follow-list-title')].map((e) => e.textContent); return l.length > 2 && l.join() === [...l].sort().join(); }); await page.waitForSelector('.online-dot'); });
 await step('settings are saved', async () => { await go('/settings'); await page.click('#tab-profile'); await page.waitForSelector('#s-telegram'); await page.$eval('#s-telegram', (e) => { e.value = ''; e.dispatchEvent(new Event('input')); }); await type('#s-telegram', 'e2e'); await page.click('#content input[type=submit]'); await has('[role=status]', 'Salvato'); await go('/u/tester'); await has('#right_col', 'e2e'); });
 const react = async (where, name) => {
   await page.waitForSelector(where + ' .reaction-add'); await click(where + ' .reaction-add'); await page.waitForSelector(where + ' .reaction-picker:popover-open .reaction-item');
@@ -137,7 +190,9 @@ if (!E.NO_MEDIA) await step('media: upload in a post, the tab, the profile pictu
   await go('/u/tester?tab=media'); await page.waitForSelector('.media-item img');
   await click('.media-delete'); await page.waitForFunction((c) => document.querySelectorAll('.media-item').length === c - 1, {}, n);
 });
-await step('logout', async () => { await page.setViewport({ width: 1440, height: 900 }); await go('/'); await page.click('#logout'); await has('.login button', 'NERDZ'); });
+await step('logout', async () => { await page.setViewport({ width: 1440, height: 900 }); await go('/'); const token = await page.evaluate(() => JSON.parse(localStorage['nerdz-session']).access); await api('GET', '/me', undefined, token);
+  await click('#logout'); await has('.login button', 'NERDZ'); await quiet();
+  const r = await fetch(APP + '/api/v1/me', { headers: { Authorization: 'Bearer ' + token } }); if (r.status !== 401) throw new Error('the token still works: ' + r.status); });
 await browser.close();
 console.log(failed ? `${failed} problem(s)` : 'all passed');
 process.exit(failed ? 1 : 0);

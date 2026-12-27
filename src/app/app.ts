@@ -10,13 +10,14 @@ import { Theme } from './core/theme';
 import { ThemeOptions } from './pages/settings';
 import { Avatar, Icon } from './ui/bits';
 import { Notifications } from './ui/notifications';
+import { VotesDialog } from './ui/votes';
 
 type Panel = 'menu' | 'notifications' | 'search' | 'drawer' | null;
 
 /** the frame: one navigation, in the shape of the theme (the bar of Metro, the taskbar and the
     Start menu of XP, the capsule of Glass). The ids are the ones the stylesheets read. */
 @Component({
-  selector: 'nz-root', imports: [RouterOutlet, RouterLink, FormsModule, Icon, Avatar, Notifications, ThemeOptions],
+  selector: 'nz-root', imports: [RouterOutlet, RouterLink, FormsModule, Icon, Avatar, Notifications, ThemeOptions, VotesDialog],
   host: { '(document:click)': 'outside($event)', '(document:keydown.escape)': 'panel.set(null)' },
   template: `
   @let me = session.me();
@@ -61,6 +62,7 @@ type Panel = 'menu' | 'notifications' | 'search' | 'drawer' | null;
     </div>
   </header>
   <router-outlet />
+  <nz-votes-dialog />
   @if (panel() === 'notifications') { <div nzNotifications (done)="panel.set(null)"></div> }`,
 })
 export class App {

@@ -1,4 +1,6 @@
 export type BoardType = 'user' | 'project';
+/** what a user is online with */
+export type Device = 'mobile' | 'desktop';
 export interface Envelope<T> { data: T; message: string; humanMessage: string; status: number; success: boolean; }
 export interface Info {
   id: number; owner: Info | null; name: string; username: string; website: string; image: string;
@@ -27,7 +29,7 @@ export interface Relation {
 export interface UserInfo {
   info: Info; contacts: Record<string, string>; relation: Relation | null;
   personal: {
-    online: boolean; username: string; name: string; surname: string; birthday: string;
+    online: boolean; devices?: Device[] | null; username: string; name: string; surname: string; birthday: string;
     interests: string[] | null; quotes: string[] | null; biography: string;
   };
 }
@@ -39,12 +41,15 @@ export interface ProjectInfo {
   } | null;
 }
 export interface Notification {
-  type: string; from: { id: number; username: string }; board: { type: BoardType; id: number; name: string };
-  pid?: number; hpid?: number; timestamp: number; time: string; read: boolean; count: number;
+  /** from: null for the votes */
+  type: string; from: { id: number; username: string } | null; board: { type: BoardType; id: number; name: string };
+  /** hcid: the comment that got the reaction or the votes; pmid: the private message */
+  pid?: number; hpid?: number; hcid?: number; pmid?: number; votes?: number; timestamp: number; time: string; read: boolean; count: number;
   others: string[]; preview: string; previewFrom?: string;
 }
 export interface Conversation { from: Info; to: Info; lastMessage: string; timestamp: number; toRead: boolean; }
 export interface Pm { pmid: number; from: Info; to: Info; message: string; timestamp: number; toRead: boolean; rate: number; vote: number; reactions?: Reaction[]; }
+export interface Vote { user: Info; vote: number; }
 export interface Trends { popular: { tag: string }[]; newest: { tag: string }[]; }
 export type Settings = Record<string, string | boolean | string[]> & { languages: string[]; timezones: string[] };
 /** the name that identifies a board in a URL */

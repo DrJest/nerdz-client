@@ -88,7 +88,25 @@ marked.use({ extensions: [
   },
 ] });
 
-export const markdown = (source: string) => marked.parse(source, { async: false });
+marked.use({ extensions: [{
+  // :name:, the image of a reaction, not in a word or in a time (10:30:45). An unknown name is text.
+  name: 'reaction', level: 'inline',
+  start: (src: string) => { const m = /(?<![\p{L}\p{N}_]):[a-z0-9_]{2,32}:/u.exec(src); return m ? m.index : undefined; },
+  tokenizer: (src: string, before: Tokens.Generic[]) => {
+    const m = /^:([a-z0-9_]{2,32}):(?![\p{L}\p{N}_])/u.exec(src), image = m && images?.get(m[1]);
+    return image && !/[\p{L}\p{N}_]$/u.test(before.at(-1)?.raw ?? '') ? { type: 'reaction', raw: m[0], image } : undefined;
+  },
+  renderer: (t: Tokens.Generic) => `<img class="reaction-inline" src="${esc(t['image'])}" alt="${t.raw}" title="${t.raw}" loading="lazy">`,
+}] });
+/** the images of the reactions, by their name: of the message being read */
+let images: ReadonlyMap<string, string> | undefined;
+
+/** whether a message may have reactions in its text */
+export const hasReactions = (source: string) => /:[a-z0-9_]{2,32}:/.test(source);
+export function markdown(source: string, reactions?: ReadonlyMap<string, string>): string {
+  images = reactions;
+  try { return marked.parse(source, { async: false }); } finally { images = undefined; }
+}
 
 /** The page of this client for an address of the website (/name.12, /project:3#c4), or null */
 export function internalPath(href: string, site: string): string | null {

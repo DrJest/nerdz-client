@@ -58,3 +58,12 @@ a.yt_frame { display: inline-flex !important; align-items: center; justify-conte
 .reaction-picker:not(:popover-open) { display: none; }
 .reaction-new { display: flex; gap: 6px; }
 .reaction-new input { flex: 1; min-width: 0; }
+
+/* here the heading of a page is in a card, not on the desktop of XP */
+.page-head.card { color: inherit; text-shadow: none; }
+/* the names of the reactions, while one is written */
+nz-editor { position: relative; }
+.suggest { position: absolute; z-index: 20; display: flex; flex-direction: column; min-width: 180px; max-width: 100%; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-solid, var(--surface)); box-shadow: 0 8px 24px rgb(0 0 0 / 25%); }
+.suggest button { display: flex; align-items: center; gap: 8px; min-height: 0; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; color: var(--text); font-weight: 400; text-align: left; }
+.suggest button:hover, .suggest button[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
+.list-tools .tabs button { min-height: 0; }

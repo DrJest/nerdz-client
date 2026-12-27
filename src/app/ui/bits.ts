@@ -1,7 +1,10 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, effect, inject, input } from '@angular/core';
 import { Router } from '@angular/router';
+import { Api } from '../core/api';
 import { Auth } from '../core/auth';
-import { embed, internalPath, markdown } from '../core/markdown';
+import { I18n } from '../core/i18n';
+import { embed, hasReactions, internalPath, markdown } from '../core/markdown';
+import { Device } from '../core/models';
 
 const ICONS = {
   menu: 'M4 7h16M4 12h16M4 17h16', search: 'M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM20 20l-3.5-3.5',
@@ -16,6 +19,12 @@ export class Icon {
   readonly nzIcon = input.required<keyof typeof ICONS>();
   readonly d = computed(() => ICONS[this.nzIcon()]);
 }
+
+/** the devices a user is online with */
+@Component({ selector: 'nz-devices', host: { class: 'contents' }, template: `
+  @if (on()?.includes('desktop')) { <svg class="on-desktop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" [attr.aria-label]="t('onDesktop')"><title>{{ t('onDesktop') }}</title><rect x="2.5" y="4" width="19" height="12.5" rx="2" /><path d="M8 20.5h8M12 16.5v4" /></svg> }
+  @if (on()?.includes('mobile')) { <svg class="on-mobile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" [attr.aria-label]="t('onMobile')"><title>{{ t('onMobile') }}</title><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.5h2" /></svg> }` })
+export class Devices { readonly on = input<Device[] | null | undefined>(null); readonly t = inject(I18n).t; }
 
 @Component({ selector: 'img[nzAvatar]', template: '', host: { alt: '', loading: 'lazy', '[src]': 'src()', '(error)': 'failed($event)' } })
 export class Avatar {
@@ -41,11 +50,15 @@ function player(href: string): HTMLIFrameElement | null {
   return f;
 }
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /** a message: Markdown, sanitized by Angular. The links to NERDZ stay in the client. */
 @Component({ selector: '[nzMessage]', template: '', host: { '[innerHTML]': 'html()', '(click)': 'click($event)' } })
 export class Message {
   readonly nzMessage = input.required<string>();
-  readonly html = computed(() => markdown(this.nzMessage()));
+  readonly html = computed(() => markdown(this.nzMessage(), hasReactions(this.nzMessage()) ? this.images() : undefined));
+  private api = inject(Api);
+  private images = computed(() => new Map((this.api.reactionImages() ?? []).map((r) => [r.name, calm.matches ? r.still : r.url])));
+  constructor() { effect(() => { if (hasReactions(this.nzMessage())) this.api.loadReactionImages().catch(() => undefined); }); }
   private router = inject(Router);
   private site = inject(Auth).config.siteUrl;
   click(e: MouseEvent) {

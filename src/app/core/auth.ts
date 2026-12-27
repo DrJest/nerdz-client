@@ -51,12 +51,19 @@ export class Auth {
     return pending.back;
   }
 
-  logout() { localStorage.removeItem(KEY); this.tokens.set(null); }
+  /** the user leaves: the tokens end on the server too */
+  logout() {
+    const t = this.read();
+    this.forget();
+    // the refresh token takes the access token with it (RFC 7009); offline, they expire on their own
+    if (t) this.post('/oauth2/revoke', { token: t.refresh || t.access }).catch(() => undefined);
+  }
+  private forget() { localStorage.removeItem(KEY); this.tokens.set(null); }
 
   /** a valid access token: refreshed when it is about to expire, once for many requests */
   async access(force = false): Promise<string> {
     const t = this.read();
-    if (!t) { this.logout(); throw new Error('logged out'); }
+    if (!t) { this.forget(); throw new Error('logged out'); }
     if (!force && t.expires > Date.now() + 30_000) return t.access;
     return (this.refreshing ??= this.refresh(t).finally(() => (this.refreshing = null)));
   }
@@ -68,20 +75,23 @@ export class Auth {
       try {
         return await this.token({ grant_type: 'refresh_token', refresh_token: old.refresh });
       } catch (e) {
-        // the server refused the token: a network error is not a reason to log out
-        if (e instanceof Error || (e as HttpErrorResponse).status >= 400) this.logout();
+        // the server refused the token: a network error, or one of the server, is not a reason to log out
+        const status = e instanceof HttpErrorResponse ? e.status : 400;
+        if (status >= 400 && status < 500 && status !== 429) this.forget();
         throw e;
       }
     };
     return navigator.locks ? navigator.locks.request('nerdz-refresh', run) : run();
   }
 
+  private post = <T>(path: string, params: Record<string, string>) => firstValueFrom(this.http.post<T>(
+    this.config.api + path, new URLSearchParams(params).toString(), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }));
+
   private async token(params: Record<string, string>): Promise<string> {
     // the empty secret is how the API recognises a public client
-    const body = new URLSearchParams({ ...params, client_id: this.config.clientId, client_secret: '' });
-    const r = await firstValueFrom(this.http.post<{ access_token?: string; refresh_token?: string; expires_in: number; error_description?: string }>(
-      this.config.api + '/oauth2/token', body.toString(), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }));
-    if (!r.access_token) throw new Error(r.error_description || 'token'); // errors come with status 200
+    const r = await this.post<{ access_token?: string; refresh_token?: string; expires_in: number; error_description?: string }>(
+      '/oauth2/token', { ...params, client_id: this.config.clientId, client_secret: '' });
+    if (!r.access_token) throw new Error(r.error_description || 'token'); // the errors came with status 200
     const t = { access: r.access_token, refresh: r.refresh_token || '', expires: Date.now() + r.expires_in * 1000 };
     localStorage.setItem(KEY, JSON.stringify(t));
     this.tokens.set(t);
