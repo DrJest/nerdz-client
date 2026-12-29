@@ -4,7 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Api, PAGE, errorText, postPath } from '../core/api';
 import { Auth } from '../core/auth';
 import { I18n } from '../core/i18n';
-import { BoardType, Conversation, Hashtag, Pm, ProjectInfo, UserInfo, boardLink, boardName } from '../core/models';
+import { BoardType, Conversation, Hashtag, Pm, ProjectInfo, Trends, UserInfo, boardLink, boardName } from '../core/models';
 import { Session } from '../core/session';
 import { Avatar, Devices, Message } from '../ui/bits';
 import { Composer, LANGS } from '../ui/composer';
@@ -24,11 +24,13 @@ export class Hashtags { readonly tags = input.required<Hashtag[]>(); }
 
 @Component({ selector: 'nz-trends', imports: [Hashtags], host: { class: 'contents' }, template: `
   @if (trends.hasValue()) {
-    @for (g of [{ k: 'trending', l: trends.value().trending }, { k: 'newest', l: trends.value().newest }]; track g.k) {
+    @for (g of groups(trends.value()); track g.k) {
       @if (g.l.length) { <div class="title">{{ t(g.k) }}</div><nz-hashtags [tags]="g.l" /> }
     }
   }` })
-export class TrendsView { private api = inject(Api); readonly t = inject(I18n).t; readonly trends = resource({ loader: () => this.api.trends() }); }
+export class TrendsView { private api = inject(Api); readonly t = inject(I18n).t; readonly trends = resource({ loader: () => this.api.trends() });
+  groups = (x: Trends) => [x.trending ? { k: 'trending', l: x.trending } : { k: 'popular', l: x.popular }, { k: 'newest', l: x.newest }];
+}
 
 @Component({ imports: [RouterLink, PostList, Composer, TrendsView, Avatar, Devices], host: page, template: `
   <div id="main">

@@ -51,8 +51,8 @@ export interface Conversation { from: Info; to: Info; lastMessage: string; times
 export interface Pm { pmid: number; from: Info; to: Info; message: string; timestamp: number; toRead: boolean; rate: number; vote: number; reactions?: Reaction[]; }
 export interface Vote { user: Info; vote: number; }
 export interface Hashtag { tag: string; }
-/** trending: what people talk about now, it can be empty */
-export interface Trends { trending: Hashtag[]; newest: Hashtag[]; }
+/** trending: what people talk about now, it can be empty; an API without it (1.10.0) has only the most used ever, popular */
+export interface Trends { trending?: Hashtag[]; popular: Hashtag[]; newest: Hashtag[]; }
 export type Settings = Record<string, string | boolean | string[]> & { languages: string[]; timezones: string[] };
 /** the name that identifies a board in a URL */
 export const boardName = (i: Info) => (i.type === 'project' ? i.name : i.username);

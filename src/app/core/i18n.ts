@@ -9,7 +9,7 @@ const S = {
   notifications: ['Notifiche', 'Notifications'], pm: ['Messaggi privati', 'Private messages'], profile: ['Profilo', 'Profile'],
   settings: ['Impostazioni', 'Settings'], home: ['Home', 'Home'], everybody: ['Tutti', 'Everybody'], followed: ['Seguiti', 'Following'],
   language: ['Lingua', 'Language'], users: ['Utenti', 'Users'], projects: ['Progetti', 'Projects'], bookmarks: ['Segnalibri', 'Bookmarks'],
-  newest: ['Tendenze recenti', 'Newest trends'], trending: ['Di tendenza', 'Trending'], hashtags: ['Hashtag', 'Hashtags'],
+  newest: ['Tendenze recenti', 'Newest trends'], trending: ['Di tendenza', 'Trending'], popular: ['Più popolari', 'Most popular trends'], hashtags: ['Hashtag', 'Hashtags'],
   youFollow: ['Stai seguendo', 'You are following'], message: ['Messaggio', 'Message'], send: ['Nerdz!', 'Nerdz it!'],
   preview: ['Anteprima', 'Preview'], write: ['Scrivi', 'Write'], formatting: ['Formattazione', 'Formatting'], news: ['News', 'News'],
   comments: ['Commenti', 'Comments'], comment: ['Commenta', 'Comment'], older: ['Commenti precedenti', 'Older comments'],
