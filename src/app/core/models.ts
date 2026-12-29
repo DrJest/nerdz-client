@@ -50,7 +50,9 @@ export interface Notification {
 export interface Conversation { from: Info; to: Info; lastMessage: string; timestamp: number; toRead: boolean; }
 export interface Pm { pmid: number; from: Info; to: Info; message: string; timestamp: number; toRead: boolean; rate: number; vote: number; reactions?: Reaction[]; }
 export interface Vote { user: Info; vote: number; }
-export interface Trends { popular: { tag: string }[]; newest: { tag: string }[]; }
+export interface Hashtag { tag: string; }
+/** trending: what people talk about now, it can be empty */
+export interface Trends { trending: Hashtag[]; newest: Hashtag[]; }
 export type Settings = Record<string, string | boolean | string[]> & { languages: string[]; timezones: string[] };
 /** the name that identifies a board in a URL */
 export const boardName = (i: Info) => (i.type === 'project' ? i.name : i.username);

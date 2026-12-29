@@ -58,6 +58,9 @@ Dal vivo arrivano, con un solo websocket (`core/session.ts`), i contatori, chi �
 i post e i commenti nuovi, modificati o eliminati. Lo stream dice solo cosa è cambiato: il testo si
 chiede all'API. Finché il client è aperto l'utente risulta online, se non lo ha nascosto nelle impostazioni.
 
+Le immagini degli altri siti si caricano dal proxy di NERDZ (`core/images.ts`, `/images/proxy` dell'API):
+così quei siti non vedono chi le guarda. Se il proxy non risponde si usa l'indirizzo originale.
+
 I messaggi passano dal sanitizer di Angular. Il token sta nel `localStorage` e viaggia solo verso
 l'API (`/api` e il websocket). All'uscita viene revocato anche sul server.
 

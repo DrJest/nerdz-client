@@ -12,7 +12,7 @@ describe('conversations', () => {
     TestBed.inject(HttpTestingController).expectOne('/api/v1/me/pms').flush({ data: null }, { status, statusText: 'x' });
     return list;
   };
-  it('is empty for who has none, that the API answers with 400', async () => { expect(await answer(400)).toEqual([]); });
+  it('is empty for who has none', async () => { expect(await answer(200)).toEqual([]); });
   it('gives the comments oldest first, whatever the order of the API', async () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), { provide: Auth, useValue: { config: { api: '/api/v1' } } }] });
     const list = TestBed.inject(Api).comments({ type: 'user', pid: 2, to: { type: 'user', id: 1 } } as Post);

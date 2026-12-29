@@ -7,11 +7,12 @@ const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|#0?39);/g, (_m, e) => (
 /** the only HTML a message can hold, without attributes: any other is text */
 const html = (s: string) => esc(s).replace(/&lt;(\/?(?:small|big|u|b|i|del))&gt;/g, '<$1>');
 
-const inline = (name: string, re: RegExp, hint: string, render: (m: string[]) => string) => ({
+type Lexing = { lexer: { state: { inLink: boolean } } };
+const inline = (name: string, re: RegExp, hint: string, render: (m: string[], inLink: boolean) => string) => ({
   name, level: 'inline' as const,
   start: (src: string) => { const i = src.indexOf(hint); return i < 0 ? undefined : i; },
-  tokenizer: (src: string) => { const m = re.exec(src); return m ? { type: name, raw: m[0], m: [...m] } : undefined; },
-  renderer: (t: Tokens.Generic) => render(t['m']),
+  tokenizer(this: Lexing, src: string) { const m = re.exec(src); return m ? { type: name, raw: m[0], m: [...m], inLink: this.lexer.state.inLink } : undefined; },
+  renderer: (t: Tokens.Generic) => render(t['m'], t['inLink']),
 });
 /** [tag] or [tag=label] … [/tag] on lines of their own, nested */
 const block = (tag: string, open: (label: string) => string, close: string) => ({
@@ -34,7 +35,8 @@ const block = (tag: string, open: (label: string) => string, close: string) => (
     return open(this.parser.parseInline(t['label'])) + this.parser.parse(t.tokens) + close;
   },
 });
-const link = (kind: 'u' | 'p') => (m: string[]) => `<a href="/${kind}/${encodeURIComponent(unesc(m[1]))}">${esc(unesc(m[1]))}</a>`;
+/** in the text of a link it is only the name: a link can not hold another */
+const link = (kind: 'u' | 'p') => (m: string[], inLink: boolean) => inLink ? esc(unesc(m[1])) : `<a href="/${kind}/${encodeURIComponent(unesc(m[1]))}">${esc(unesc(m[1]))}</a>`;
 
 /** the player of a link to YouTube or Vimeo, from its id (Embeds.class.php of nerdz.eu) */
 export function embed(url: string): { site: string; src: string } | null {
@@ -53,6 +55,7 @@ function video(url: string): string | null {
   return e && `<a class="yt_frame" href="${esc(url)}">▶ ${e.site}</a>`;
 }
 
+let imageSrc: (src: string) => string | undefined = (s) => s;
 const marked = new Marked({
   gfm: true, breaks: true,
   extensions: undefined,
@@ -61,7 +64,7 @@ const marked = new Marked({
     blockquote({ tokens }) { return `<blockquote class="quote">${this.parser.parse(tokens)}</blockquote>`; },
     code: ({ text, lang }) => `<div class="nerdz-code-wrapper"><div class="nerdz-code-title">${esc(lang || 'code')}</div><pre class="prettyprint"><code>${esc(text)}</code></pre></div>`,
     codespan: ({ text }) => `<span class="nerdz-code-wrapper"><code>${esc(text)}</code></span>`,
-    image: ({ href, text }) => `<img class="message-image" src="${esc(href)}" alt="${esc(text)}" loading="lazy">`,
+    image: ({ href, text }) => { const src = imageSrc(href); return `<img class="message-image"${src === undefined ? '' : ` src="${esc(src)}"`} alt="${esc(text)}" loading="lazy">`; },
   },
 });
 marked.use({ extensions: [
@@ -83,8 +86,8 @@ marked.use({ extensions: [
   {
     name: 'hashtag', level: 'inline',
     start: (src: string) => { const m = /(?<![\p{L}\p{N}_&/])#(?!\d+(?![\p{L}\p{N}_]))[\p{L}\p{N}_]/u.exec(src); return m ? m.index : undefined; },
-    tokenizer: (src: string) => { const m = /^#(?!\d+(?![\p{L}\p{N}_]))[\p{L}\p{N}_]{1,44}/u.exec(src); return m ? { type: 'hashtag', raw: m[0] } : undefined; },
-    renderer: (t: Tokens.Generic) => `<a href="/search?q=${encodeURIComponent(t.raw)}">${esc(t.raw)}</a>`,
+    tokenizer(this: Lexing, src: string) { const m = /^#(?!\d+(?![\p{L}\p{N}_]))[\p{L}\p{N}_]{1,44}/u.exec(src); return m ? { type: 'hashtag', raw: m[0], inLink: this.lexer.state.inLink } : undefined; },
+    renderer: (t: Tokens.Generic) => t['inLink'] ? esc(t.raw) : `<a href="/search?q=${encodeURIComponent(t.raw)}">${esc(t.raw)}</a>`,
   },
 ] });
 
@@ -103,8 +106,9 @@ let images: ReadonlyMap<string, string> | undefined;
 
 /** whether a message may have reactions in its text */
 export const hasReactions = (source: string) => /:[a-z0-9_]{2,32}:/.test(source);
-export function markdown(source: string, reactions?: ReadonlyMap<string, string>): string {
-  images = reactions;
+/** image: where to load an image from, undefined when it is not known yet */
+export function markdown(source: string, reactions?: ReadonlyMap<string, string>, image: (src: string) => string | undefined = (s) => s): string {
+  images = reactions; imageSrc = image;
   try { return marked.parse(source, { async: false }); } finally { images = undefined; }
 }
 

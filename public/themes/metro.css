@@ -3094,3 +3094,34 @@ table.formatting pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere
 .votes-dialog li img { flex: none; border-radius: 0; }
 .votes-dialog .up { color: var(--good); }
 .votes-dialog .down { color: var(--bad); }
+
+/* the public list of the applications */
+.apps-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.apps-list li {
+    padding: 12px 0;
+    overflow-wrap: anywhere;
+}
+
+.apps-list li + li { border-top: 1px solid var(--border); }
+
+.apps-list .apps-descr {
+    margin: 4px 0;
+}
+
+/* the official applications: in the list, and where they are authorized */
+.official {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 0;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    vertical-align: middle;
+}

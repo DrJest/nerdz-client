@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { Api } from '../core/api';
 import { Auth } from '../core/auth';
 import { I18n } from '../core/i18n';
+import { Images } from '../core/images';
 import { embed, hasReactions, internalPath, markdown } from '../core/markdown';
 import { Device } from '../core/models';
 
@@ -28,10 +29,12 @@ export class Devices { readonly on = input<Device[] | null | undefined>(null); r
 
 @Component({ selector: 'img[nzAvatar]', template: '', host: { alt: '', loading: 'lazy', '[src]': 'src()', '(error)': 'failed($event)' } })
 export class Avatar {
+  private images = inject(Images);
+  constructor() { effect(() => { this.images.load(this.nzAvatar() ?? ''); }); }
   readonly nzAvatar = input<string | undefined>('');
   readonly size = input(64);
   readonly src = computed(() => {
-    const u = this.nzAvatar();
+    const u = this.images.src(this.nzAvatar() ?? '');
     if (!u) return 'images/default-avatar.png';
     const own = /^(.*\/[0-9A-Za-z]+)\.256\.webp$/.exec(u);
     if (own) return `${own[1]}.${this.size() <= 64 ? 64 : this.size() <= 128 ? 128 : 256}.webp`;
@@ -55,10 +58,20 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 @Component({ selector: '[nzMessage]', template: '', host: { '[innerHTML]': 'html()', '(click)': 'click($event)' } })
 export class Message {
   readonly nzMessage = input.required<string>();
-  readonly html = computed(() => markdown(this.nzMessage(), hasReactions(this.nzMessage()) ? this.images() : undefined));
+  private proxy = inject(Images);
+  private rendered = computed(() => {
+    const unknown: string[] = [];
+    const html = markdown(this.nzMessage(), hasReactions(this.nzMessage()) ? this.images() : undefined,
+      (src) => { const to = this.proxy.src(src); if (to === undefined) unknown.push(src); return to; });
+    return { html, unknown };
+  });
+  readonly html = computed(() => this.rendered().html);
   private api = inject(Api);
   private images = computed(() => new Map((this.api.reactionImages() ?? []).map((r) => [r.name, calm.matches ? r.still : r.url])));
-  constructor() { effect(() => { if (hasReactions(this.nzMessage())) this.api.loadReactionImages().catch(() => undefined); }); }
+  constructor() {
+    effect(() => { if (hasReactions(this.nzMessage())) this.api.loadReactionImages().catch(() => undefined); });
+    effect(() => this.rendered().unknown.forEach((src) => this.proxy.load(src)));
+  }
   private router = inject(Router);
   private site = inject(Auth).config.siteUrl;
   click(e: MouseEvent) {

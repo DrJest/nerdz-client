@@ -3,7 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Auth } from './auth';
 import { PublicMedia } from './media';
-import { BoardType, Comment, Conversation, Envelope, Info, Notification, Pm, Post, ProjectInfo, ReactionImage, Settings, Trends, UserInfo, Vote } from './models';
+import { BoardType, Comment, Conversation, Envelope, Hashtag, Info, Notification, Pm, Post, ProjectInfo, ReactionImage, Settings, Trends, UserInfo, Vote } from './models';
 
 type Query = Record<string, string | number | undefined>;
 export const PAGE = 10;
@@ -77,8 +77,7 @@ export class Api {
   blacklist = (id: number, on: boolean, motivation = '') =>
     this.call(on ? 'POST' : 'DELETE', `/me/blacklist/${id}`, on ? { message: motivation } : undefined);
 
-  /** the API answers 400 to who has no conversations */
-  conversations = () => this.list<Conversation>('/me/pms').catch((e) => { if (e?.status === 400) return [] as Conversation[]; throw e; });
+  conversations = () => this.list<Conversation>('/me/pms');
   /** newest first */
   pms = (other: string, query: { older?: number; newer?: number } = {}) => this.list<Pm>(`/me/pms/${seg(other)}`, { n: PAGE, ...query });
   sendPm = (other: string, message: string, lang: string) => this.call('POST', `/me/pms/${seg(other)}`, { message, lang });
@@ -98,6 +97,10 @@ export class Api {
     { q, n: PAGE, offset, hashtag: /^#\w+$/u.test(q) ? 1 : undefined });
   media = (id: string, older?: string) => this.list<PublicMedia>(`/users/${seg(id)}/media`, { n: 24, older });
   trends = () => this.get<Trends>('/search/trends');
+  /** the ones the user uses the most */
+  hashtags = (id: string | number) => this.list<Hashtag>(`/users/${seg(id)}/hashtags`);
+  /** where to load an image of another site from */
+  proxied = (url: string) => this.get<{ url: string }>('/images/proxy', { url });
 
   settings = () => this.get<Settings>('/me/settings');
   saveSettings = (s: Partial<Settings>) => this.call<Settings>('PUT', '/me/settings', s);

@@ -74,8 +74,26 @@ await step('edit and delete the post', async () => {
 });
 await step('profile: unfollow and follow', async () => { await go('/u/ada'); await click('.unfollow'); await page.waitForSelector('.follow'); await click('.follow'); await page.waitForSelector('.unfollow'); });
 await step('lists of people', async () => { await go('/u/tester?tab=followers'); await has('.follow-list-title', 'ada'); await go('/p/compilers?tab=members'); await has('.follow-list-title', 'other'); });
+await step('trends of the moment, and the hashtags of a user', async () => {
+  await go('/'); await has('#left_col .title', 'tendenza'); await has('#left_col .trends a', '#css');
+  await go('/u/tester'); await has('.hashtags .trends a', '#css'); await page.screenshot({ path: `${OUT}/hashtags.png`, fullPage: true });
+  await click('.hashtags .trends a', '#css'); await page.waitForFunction(() => location.search === '?q=%23css'); await page.waitForSelector(POST);
+  await go('/p/compilers'); if (await page.$('.hashtags')) throw new Error('hashtags of a project');
+});
+await step('images of other sites through the proxy', async () => {
+  const seen = [], see = (r) => seen.push(r.url()); page.on('request', see);
+  expected = /Failed to load resource/; // the local proxy is not there
+  await go('/u/tester'); await type('#stdfrm textarea', text + ' ![cat](http://images.example.com/cat.png) [![](https://images.example.com/dog.png)](https://example.com/page)');
+  await page.click('#stdfrm .send'); await has(POST, text);
+  await page.waitForFunction((s) => [...document.querySelectorAll(s)].filter((i) => /^https:\/\/media\.local\.nerdz\.eu\/camo\/[0-9a-f]{40}\/[0-9a-f]+$/.test(i.src)).length === 2, {}, POST + ' .message-image');
+  await page.waitForSelector(POST + ' a[href="https://example.com/page"] img'); await quiet();
+  page.off('request', see); expected = null;
+  const leaked = seen.filter((u) => new URL(u).hostname.endsWith('example.com')); if (leaked.length) throw new Error('asked to the other site: ' + leaked);
+  await click(POST + ' .subnav .delpost'); await page.waitForSelector(POST + ' .yes'); await click(POST + ' .yes');
+  await page.waitForFunction((t) => !document.querySelector('#postlist').textContent.includes(t), {}, text);
+});
 await step('project, single post with its comments', async () => { await go('/p/compilers'); await has('.display-name', 'compilers'); await click(POST + ' .post_link'); await has('.singlecomment', 'first!'); });
-await step('a post that does not exist', async () => { expected = /400/; await go('/u/ada/999'); await page.waitForSelector('#center_col [role=alert]'); expected = null; });
+await step('a post that does not exist', async () => { expected = /404/; await go('/u/ada/999'); await page.waitForSelector('#center_col [role=alert]'); expected = null; });
 await step('search', async () => { await go('/'); await type('#footersearch input', 'css'); await page.keyboard.press('Enter'); await has('#searchterm', 'css'); await has('.matched-comment', 'css'); await go('/search?q=' + encodeURIComponent('#math')); await has('#postlist', 'Analytical'); });
 await step('directories', async () => { await go('/users'); await has('.follow-list-title', 'grace'); await type('main input[type=search]', 'lin'); await page.waitForFunction(() => document.querySelectorAll('.follow-list-item').length === 1); await go('/projects'); await has('.follow-list-title', 'compilers'); });
 await step('private messages', async () => { await go('/pm'); await click('.conversations a', 'other'); await has('#conversation', 'cool, show me!'); await type('#convfrm textarea', text); await page.click('#convfrm .send'); await has('#conversation .mine', text); });

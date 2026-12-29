@@ -4,7 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Api, PAGE, errorText, postPath } from '../core/api';
 import { Auth } from '../core/auth';
 import { I18n } from '../core/i18n';
-import { BoardType, Conversation, Pm, ProjectInfo, UserInfo, boardLink, boardName } from '../core/models';
+import { BoardType, Conversation, Hashtag, Pm, ProjectInfo, UserInfo, boardLink, boardName } from '../core/models';
 import { Session } from '../core/session';
 import { Avatar, Devices, Message } from '../ui/bits';
 import { Composer, LANGS } from '../ui/composer';
@@ -18,10 +18,14 @@ import { Voters, Votes } from '../ui/votes';
 const page = { class: 'nz-page' };
 const http = (u: string) => (/^https?:\/\//i.test(u) ? u : 'https://' + u);
 
-@Component({ selector: 'nz-trends', imports: [RouterLink], host: { class: 'contents' }, template: `
+@Component({ selector: 'nz-hashtags', imports: [RouterLink], host: { class: 'contents' }, template: `
+  <ul class="trends">@for (x of tags(); track x.tag) { <li><a routerLink="/search" [queryParams]="{ q: x.tag }">{{ x.tag }}</a></li> }</ul>` })
+export class Hashtags { readonly tags = input.required<Hashtag[]>(); }
+
+@Component({ selector: 'nz-trends', imports: [Hashtags], host: { class: 'contents' }, template: `
   @if (trends.hasValue()) {
-    @for (g of [{ k: 'newest', l: trends.value().newest }, { k: 'popular', l: trends.value().popular }]; track g.k) {
-      @if (g.l.length) { <div class="title">{{ t(g.k) }}</div><ul class="trends">@for (x of g.l; track x.tag) { <li><a routerLink="/search" [queryParams]="{ q: x.tag }">{{ x.tag }}</a></li> }</ul> }
+    @for (g of [{ k: 'trending', l: trends.value().trending }, { k: 'newest', l: trends.value().newest }]; track g.k) {
+      @if (g.l.length) { <div class="title">{{ t(g.k) }}</div><nz-hashtags [tags]="g.l" /> }
     }
   }` })
 export class TrendsView { private api = inject(Api); readonly t = inject(I18n).t; readonly trends = resource({ loader: () => this.api.trends() }); }
@@ -98,7 +102,7 @@ export class People {
 }
 
 /** a board: the profile of a user or a project. tab is a list of people, pid a single post */
-@Component({ imports: [RouterLink, Avatar, Devices, Message, PostList, Composer, People, PostView, MediaTab, AvatarButtons], host: page, template: `
+@Component({ imports: [RouterLink, Avatar, Devices, Hashtags, Message, PostList, Composer, People, PostView, MediaTab, AvatarButtons], host: page, template: `
   <div id="main" class="split" [class.project]="type() === 'project'" [class.show-extra]="extra()">
   @if (board.error(); as e) { <main id="center_col"><div class="card error" role="alert">{{ err(e) }}</div></main> }
   @else if (board.value(); as b) {
@@ -157,6 +161,7 @@ export class People {
     <aside id="right_col" class="page sticky">
       @for (s of texts(); track s.k) { <div class="side-section"><div class="card"><div class="title">{{ t(s.k) }}</div><div class="biography" [nzMessage]="s.v"></div></div></div> }
       @if (b.user?.personal?.interests?.length) { <div class="side-section"><div class="card"><div class="title">{{ t('interests') }}</div><ul class="chips">@for (i of b.user!.personal.interests; track i) { <li>{{ i }}</li> }</ul></div></div> }
+      @if (hashtags.hasValue() && hashtags.value().length) { <div class="side-section hashtags"><div class="card"><div class="title">{{ t('hashtags') }}</div><nz-hashtags [tags]="hashtags.value()" /></div></div> }
       @if (contacts().length) { <div class="side-section"><div class="card"><div class="title">{{ t('contacts') }}</div><dl class="facts">
         @for (c of contacts(); track c[0]) { <dt>{{ c[0] }}</dt><dd>@if (c[2]) { <a [href]="c[1]" target="_blank" rel="noopener nofollow">{{ c[1] }}</a> } @else { {{ c[1] }} }</dd> }</dl></div></div> }
     </aside>
@@ -186,6 +191,7 @@ export class Board {
       if (p.tab === 'projects') return this.api.followedProjects(p.name);
       return this.api.people(p.type, p.name, p.tab === 'following' ? 'following/users' : p.tab === 'friends' ? 'friends' : p.tab === 'members' ? 'members' : 'followers');
     } });
+  readonly hashtags = resource({ params: () => (this.type() === 'user' ? this.name_() : undefined), loader: ({ params: name }) => this.api.hashtags(name) });
   readonly loader = computed<Loader>(() => { const type = this.type(), name = this.name_(); return (last) => this.api.posts(type, name, last); });
   readonly live = computed(() => { const b = this.board.hasValue() ? this.board.value() : undefined; return b ? { kind: this.type(), board: b.info.id } : null; });
   /** of a user that is online: live when it is followed, the stream tells only of them */
